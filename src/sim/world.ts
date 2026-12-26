@@ -1,9 +1,10 @@
-import { A_EVO, A_NONE, BLOOM, CN, CS, DT, Ev, I_CORPSE, I_FRUIT, I_MUTAGEN, I_NEST, I_SNARE, Input, NEED, PRED_TICKS_MAX, ROT, Rng, SPARK, TAU, TPS, WR, clamp, dist, idle, wrap } from './core';
-import { MapData, blockedAt, collide, genMap, inWater, los, obstaclesNear, JUNGLE, cell, heightAt } from './map';
+import { A_EVO, A_NONE, BIG, BLOOM, CN, CS, DT, Ev, FRUIT, FUNGUS, I_CORPSE, I_FRUIT, I_MUTAGEN, I_NEST, I_SNARE, Input, LEAF, LICHEN, NEED, PRED_TICKS_MAX, REED, ROT, Rng, SPARK, TAU, TPS, WR, clamp, dist, idle, wrap } from './core';
+import { MapData, blockedAt, collide, genMap, inWater, los, obstaclesNear, JUNGLE, O_BUSH, O_TREE, cell, heightAt } from './map';
 import { DEFS, K, PLAYABLE, TIERS } from './defs';
+import { FOODS, FRESH, PLANT_TIER, bored, dietMul, foodOf } from './food';
 import { Ent, stepActor, stopAct } from './actor';
 
-export interface Item { id: number; t: number; kind: number; x: number; y: number; n: number; max: number; born: number; pid: number; own: number; seen?: number }
+export interface Item { id: number; t: number; kind: number; x: number; y: number; n: number; max: number; born: number; pid: number; own: number; seen?: number; /** Steps from the end of a hedge. */ e?: number }
 export interface Track { id: number; x: number; y: number; a: number; kind: number; tick: number }
 export interface Player {
   pid: number; name: string; uid: string; bot: number; ent: Ent; ctrl: number; ess: number[]; scalps: number[];
@@ -12,9 +13,11 @@ export interface Player {
 }
 export type Mode = 'match' | 'practice' | 'tutorial';
 export interface HitOpts { kb?: number; slow?: number; stun?: number; poi?: number; venom?: number; exec?: number; back?: number; any?: number; noRew?: number; quiet?: number }
+const ageOf = (w: { tick: number }, it: Item) => (w.tick - it.born) * DT;
 const COUNT_SCALPS = (s: number[]) => s[0] + s[1] + s[2] + s[3];
-export const CORPSE_LIFE = 80, FRESH = 26;
-export const FOOD_ESS = (it: Item, age: number) => it.t === I_FRUIT ? BLOOM : it.t === I_CORPSE ? (age > FRESH ? ROT : DEFS[it.kind].neutral ? DEFS[it.kind].ess : 0) : 0;
+export { FRESH };
+export const CORPSE_LIFE = 80;
+export const FOOD_ESS = (it: Item, age: number) => it.t === I_FRUIT ? FOODS[it.kind].ess : it.t === I_CORPSE ? (age > FRESH ? ROT : DEFS[it.kind].neutral ? DEFS[it.kind].ess : 0) : 0;
 
 export class World {
   tick = 0; map: MapData; ents = new Map<number, Ent>(); items = new Map<number, Item>(); players: Player[] = [];
@@ -22,18 +25,28 @@ export class World {
   claims: Uint8Array | null = null; claimPid = -1; claimN = 0; claimDirty = 0;
   finale = false; maw = WR + 6; over = false; winner = -1; zero: Ent | null = null; omega: Ent | null = null; foodMul = 1; needMul = 1;
   replay = false; think: (w: World, e: Ent) => Input = idle; thinkBot: (w: World, p: Player) => Input = idle;
+  /** Recent sounds, for wild creatures to hear. */
+  noises: { x: number; y: number; r: number; t: number; s: number }[] = [];
   private onceKey = new Map<number, Set<number>>();
   constructor(public seed: number, public auth: boolean, public mode: Mode = 'match', map?: MapData) {
     this.map = map ?? genMap(seed, mode !== 'match'); this.rng = new Rng(seed ^ 0x5bd1e995);
     if (auth) this.populate();
   }
   get time() { return this.tick * DT; }
-  emit(ev: Ev) { if (!this.replay) this.events.push(ev); }
+  emit(ev: Ev) {
+    if (this.replay) return; this.events.push(ev); if (!this.auth || ev.k === 'chomp' || ev.k === 'far') return;
+    const s = ev.k === 'hit' ? this.ents.get(ev.s ?? -1) : undefined, r = ev.k === 'hit' ? { stalk: 5, avoid: 8, opp: 13, brawl: 20 }[DEFS[s?.kind ?? 0].temper ?? 'opp'] : Math.min(30, ev.loud ?? 0); if (r > 0) this.noise(ev.x, ev.y, r, ev.s);
+  }
+  noise(x: number, y: number, r: number, s = 0) { this.noises.push({ x, y, r, t: this.tick, s }); }
+  /** The nearest recent sound this creature did not make itself. `ear` scales how far it hears. */
+  heard(e: Ent, ear = 1) { let b = null, bd = 1e9; for (const n of this.noises) { const d = dist(n, e); if (n.s !== e.id && d < n.r * ear && d < bd) { bd = d; b = n; } } return b; }
 
   // ---------- setup ----------
   populate() {
-    for (const f of this.map.fruits) this.item(I_FRUIT, 0, f.x, f.y, this.rng.next() < .65 ? 1 : 0, -1).seen = this.rng.range(8, 40);
+    const ripe = new Map<number, boolean>();
+    if (this.mode !== 'tutorial') for (const f of this.map.plants) { if (!ripe.has(f.g)) ripe.set(f.g, this.rng.next() < .7); const it = this.plant(f.f, f.x, f.y, f.g); it.e = f.e; if (!ripe.get(f.g)) it.n = 0; it.seen = this.rng.range(8, 30); }
     if (this.mode === 'match') for (let i = 0; i < DEFS.length; i++) { const a = DEFS[i].ai; if (a) for (let k = 0; k < a.count; k += a.group ?? 1) this.spawnNeutral(i, true); }
+    if (this.mode === 'match') for (let k = 0; k < 16; k++) this.remains();
   }
   addPlayer(name: string, uid: string, bot = 0, kind = -1) {
     if (kind < 0) { const used = new Set(this.players.map(p => p.ent.kind)); const free = TIERS[1].filter(k => !used.has(k)); kind = this.rng.pick(free.length ? free : TIERS[1]); }
@@ -43,7 +56,7 @@ export class World {
   }
   setKind(e: Ent, kind: number) {
     const p = e.pid >= 0 ? this.players[e.pid] : null; const d = DEFS[kind];
-    e.kind = kind; e.act = A_NONE; e.actT = 0; e.cd1 = e.cd2 = e.cd3 = 0; e.stun = e.slowT = e.poi = e.poiT = e.boost = e.brace = e.haste = e.dotT = e.mark = e.carry = e.poss = 0; e.idle = 0; e.hoard = 0; e.nx = e.ny = 999;
+    e.kind = kind; e.act = A_NONE; e.actT = 0; e.cd1 = e.cd2 = e.cd3 = 0; e.stun = e.slowT = e.poi = e.poiT = e.boost = e.brace = e.haste = e.dotT = e.mark = e.carry = e.poss = 0; e.idle = 0; e.hoard = 0; e.nx = e.ny = 999; e.ate = e.grit = e.ateN = 0; e.ateF = -1;
     const s = p?.scalps ?? [0, 0, 0, 0];
     e.mDmg = 1 + .05 * s[0]; e.mSpd = 1 + .03 * s[2]; e.mCd = 1 - .07 * s[3];
     e.maxHp = d.hp * (1 + .07 * s[1]); e.hp = e.maxHp; e.stA = K.traveler; e.stB = K.crimson; e.inv = 1.2;
@@ -62,18 +75,28 @@ export class World {
     e.hx.fill(e.x); e.hy.fill(e.y); this.ents.set(e.id, e); p.alive = true; p.ctrl = e.id;
   }
   item(t: number, kind: number, x: number, y: number, n: number, pid: number, own = 0): Item { const it = { id: this.nid++ & 0xffff, t, kind, x, y, n, max: n, born: this.tick, pid, own }; this.items.set(it.id, it); return it; }
+  plant(f: number, x: number, y: number, g = 0): Item { const it = this.item(I_FRUIT, f, x, y, FOODS[f].n, -1, g); it.max = FOODS[f].n; return it; }
+  private growTime(it: Item) { const g = FOODS[it.kind].grow; return it.kind === LEAF ? g[0] + (it.e ?? 0) * 2.5 : this.rng.range(g[0], g[1]); } // hedges come back from their ends
+  /** Takes one bite from a plant and starts it growing back. Fungus does not return. */
+  graze(it: Item) { it.n--; if (it.kind === FUNGUS && it.n < 1) this.items.delete(it.id); else if (!(it.seen! > 0) || it.n === it.max - 1) it.seen = this.growTime(it); }
+  /** A corpse that darkened leaves fungus behind, more for a bigger body. */
+  private rot(c: Item) { this.items.delete(c.id); if ((this.tick - c.born) * DT < FRESH) return; let n = 0; for (const i of this.items.values()) if (i.t === I_FRUIT && i.kind === FUNGUS) n++; for (let k = 1 + +(c.max > 30) + +(c.max > 70); k > 0 && n < 45; k--, n++) { const s = this.freeSpot(c.x, c.y, .3, 1.9, .3), f = this.plant(FUNGUS, s.x, s.y); f.n = 0; f.seen = this.growTime(f); } }
   freeSpot(cx: number, cy: number, r0: number, r1: number, cr: number) {
     for (let k = 0; k < 40; k++) { const a = this.rng.range(0, TAU), r = this.rng.range(r0, r1), x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r; if (!blockedAt(this.map, x, y, cr + .3) && Math.hypot(x, y) < Math.min(WR - 2, this.maw - 2)) return { x, y }; }
     return { x: cx, y: cy };
   }
+  /** Something that died of natural causes, already dark. Keeps scavengers fed between fights. */
+  private remains() { const s = this.freeSpot(0, 0, 8, WR - 8, 1); if (inWater(this.map, s.x, s.y) || this.players.some(p => p.alive && dist(p.ent, s) < 24)) return; const k = this.rng.pick([K.mite, K.geode, K.hind, K.monolith, K.watcher]); this.corpse(k, s.x, s.y, DEFS[k].nut).born = this.tick - Math.round((FRESH + this.rng.range(1, 18)) * TPS); }
   spawnActor(kind: number, x: number, y: number, pid = -1): Ent {
     const e = new Ent(), d = DEFS[kind]; e.id = this.nid++ & 0xffff; e.kind = kind; e.pid = pid; e.x = x; e.y = y; e.hp = e.maxHp = d.hp; e.face = this.rng.range(-3, 3); e.born = this.tick;
     e.hx.fill(x); e.hy.fill(y); e.ai = { hx: x, hy: y }; if (DEFS[kind].ai?.style === 'lurk') e.cloak = 1; this.ents.set(e.id, e); return e;
   }
   spawnNeutral(kind: number, init = false) {
     const d = DEFS[kind], g = d.ai!.group ?? 1; let s = { x: 0, y: 0 };
-    for (let k = 0; k < 24; k++) {
-      s = this.freeSpot(0, 0, d.tier >= 3 ? 20 : 4, WR - 6, d.r);
+    const homes = this.homes(d.ai!.home);
+    for (let k = 0; k < 40; k++) {
+      const h = homes.length && k < 32 ? this.rng.pick(homes) : null; if (h && Math.hypot(h.x, h.y) > this.maw - 4) continue;
+      s = h ? this.freeSpot(h.x, h.y, 1.5, 5, d.r) : this.freeSpot(0, 0, d.tier >= 3 ? 20 : 4, WR - 6, d.r); if (inWater(this.map, s.x, s.y) && k < 30) continue;
       if (d.tier >= 3 && k < 12 && kind === K.reclaimer && dist(s, this.map.peak) > 24) continue;
       const lim = init ? (d.tier >= 2 ? 20 : 5) : 26;
       const pts = init ? this.map.spawns : this.players.filter(p => p.alive).map(p => p.ent);
@@ -82,6 +105,13 @@ export class World {
     const pack = this.nid;
     for (let i = 0; i < g; i++) { const q = i ? this.freeSpot(s.x, s.y, .8, 2.5, d.r) : s, e = this.spawnActor(kind, q.x, q.y); e.ai.pack = pack; e.ai.size = g; if (kind === K.reclaimer) { e.ai.nest = this.item(I_NEST, kind, q.x, q.y, 1, -1, e.id).id; this.corpse(K.watcher, q.x + 1, q.y, 90); } }
   }
+  private homeCache = new Map<string, { x: number; y: number }[]>();
+  /** Every place of a kind that a wild creature could call home. */
+  homes(h?: string) {
+    if (!h) return []; let l = this.homeCache.get(h); if (l) return l; const m = this.map, P = (f: number) => m.plants.filter(p => p.f === f);
+    l = h === 'water' ? P(REED) : h === 'leaf' ? P(LEAF).filter(p => p.e > 0) : h === 'crystal' ? P(LICHEN) : h === 'fruit' ? P(FRUIT) : h === 'tree' ? m.obs.filter(o => o.t === O_TREE) : h === 'bush' ? m.obs.filter(o => o.t === O_BUSH) : [m.peak];
+    this.homeCache.set(h, l); return l;
+  }
   corpse(kind: number, x: number, y: number, n: number) { const c = this.item(I_CORPSE, kind, x, y, n, -1); const p = { x, y }; collide(this.map, p, .4); c.x = p.x; c.y = p.y; return c; }
 
   // ---------- queries ----------
@@ -89,10 +119,16 @@ export class World {
   foe(a: Ent, b: Ent, any = 0) { if (a === b || b.dead) return false; const t = this.team(a), u = this.team(b); return t !== u || (t === -1 && any > 0); }
   posAt(t: Ent, back: number) { if (!this.auth || back <= 0) return t; const i = (this.tick - Math.min(back, PRED_TICKS_MAX)) & 7; return { x: t.hx[i], y: t.hy[i] }; }
   foodNear(e: Ent) {
-    let b: Item | null = null, bd = 9; const rr = DEFS[e.kind].r + 1.6;
-    for (const it of this.items.values()) { if (it.n <= 0 || (it.t !== I_CORPSE && it.t !== I_FRUIT && it.t !== I_MUTAGEN) || (it.t === I_FRUIT && it.n < 1)) continue; const d = dist(e, it); if (d < rr && d < bd) { bd = d; b = it; } }
+    if (this.full(e)) return null; let b: Item | null = null, bs = -99; const rr = DEFS[e.kind].r + 1.2;
+    for (const it of this.items.values()) { const d = dist(e, it); if (d > rr || !this.edible(e, it)) continue; const s = this.worth(e, it) * 9 - d; if (s > bs) { bs = s; b = it; } }
     return b;
   }
+  /** Ready to evolve, so more food would be wasted. */
+  full(e: Ent) { return !e.owner && DEFS[e.kind].tier < 4 && e.nut >= this.need(e); }
+  /** Can be eaten right now. Greed never eats what it carries or keeps in its nest. */
+  edible(e: Ent, it: Item) { if (it.t === I_FRUIT) return it.n >= 1; if (it.t === I_MUTAGEN) return true; return it.t === I_CORPSE && it.n > 0 && !(e.kind === K.greed && (it.id === e.carry || Math.hypot(it.x - e.nx, it.y - e.ny) < 7)); }
+  /** How well this item suits this creature's diet: 1, 2 or 3. */
+  worth(e: Ent, it: Item) { return dietMul(e, foodOf(it, (this.tick - it.born) * DT)); }
   corpseNear(e: Ent, r: number) { let b: Item | null = null, bd = r + DEFS[e.kind].r; for (const it of this.items.values()) if (it.t === I_CORPSE && it.n > 0) { const d = dist(e, it); if (d < bd) { bd = d; b = it; } } return b; }
   playerOf(e: Ent) { return e.pid >= 0 ? this.players[e.pid] : undefined; }
   sight(e: Ent) {
@@ -168,10 +204,13 @@ export class World {
       if (o.back && Math.abs(wrap(Math.atan2(src.y - t.y, src.x - t.x) - t.face)) > 1.5) dmg *= o.back;
     }
     if (t.brace > 0) dmg *= .3; if (t.sealed > 0) dmg *= .06;
+    let b = 0; const tm = src && DEFS[src.kind].temper;
+    if (tm === 'opp' && this.hurting(src!, t)) { dmg *= 1.25; b = 1; } else if (tm === 'stalk') { if (this.unaware(src!, t)) { dmg *= 1.7; b = 2; } else dmg *= .93; }
+    if (t.grit > 0) dmg *= 1 - .35 * t.grit;
     const heavy = dmg / t.maxHp;
-    this.emit({ k: 'hit', x: t.x, y: t.y, s: src?.id, t: t.id, n: Math.round(dmg), a: Math.atan2(t.y - fy, t.x - fx), c: o.quiet, r: heavy });
+    this.emit({ k: 'hit', b, x: t.x, y: t.y, s: src?.id, t: t.id, n: Math.round(dmg), a: Math.atan2(t.y - fy, t.x - fx), c: o.quiet, r: heavy });
     if (!this.auth) return;
-    t.hp -= dmg; t.hurtT = 0; t.cloak = 0;
+    t.hp -= dmg; t.hurtT = 0; t.cloak = 0; t.clash = this.tick; if (src) { t.foe = src.id; src.clash = this.tick; }
     if (src) {
       t.ai && (t.ai.hit = src.id); const sp = this.playerOf(src) ?? (this.zero && this.team(src) === this.zero.pid ? this.players[this.zero.pid] : undefined);
       if (sp) { (t as any).lastP = sp.pid + 1; (t as any).lastPT = this.tick; sp.dealt += dmg; if (DEFS[t.kind].nut > 0) this.feed(sp, Math.min(dmg, t.maxHp) * .06, SPARK, true); if (src.kind === K.envy && src === sp.ent) this.envy(src, t.kind); }
@@ -183,14 +222,19 @@ export class World {
     }
     if (t.hp <= 0) this.kill(t, src);
   }
+  /** Wounded, or busy with somebody else. */
+  hurting(src: Ent, t: Ent) { return t.hp < t.maxHp * .6 || (t.foe > 0 && t.foe !== src.id && t.hurtT < 3); }
+  /** Asleep, or untouched, unalarmed and looking elsewhere. */
+  unaware(src: Ent, t: Ent) { if (t.nap) return true; const a = t.ai; if (t.hurtT < 3 || DEFS[t.kind].still || (a && (a.fear > this.tick || a.hit || a.lock))) return false; return Math.abs(wrap(Math.atan2(src.y - t.y, src.x - t.x) - t.face)) > 1.4; }
   kill(t: Ent, src: Ent | null) {
     t.dead = true; const d = DEFS[t.kind], p = t.owner ? undefined : this.playerOf(t);
     let kp = src ? this.playerOf(src) ?? (this.zero && this.team(src) === this.zero.pid ? this.players[this.zero.pid] : undefined) : undefined;
     if (!kp && (t as any).lastP && this.tick - (t as any).lastPT < 8 * TPS) kp = this.players[(t as any).lastP - 1];
     if (kp && kp.pid === t.pid) kp = undefined;
+    if (src?.ai && src.pid < 0) src.ai.fed = this.tick;
     this.emit({ k: 'die', x: t.x, y: t.y, t: t.id, s: src?.id, n: t.kind, loud: d.tier >= 2 || p ? 45 : 16 });
     this.ents.delete(t.id); this.onceKey.delete(t.id);
-    if (d.nut > 0 && !t.owner) this.corpse(t.kind, t.x, t.y, d.nut * (p ? 1 + .15 * Math.min(1, t.nut / 100) : 1));
+    if (d.nut > 0 && !t.owner) this.corpse(t.kind, t.x, t.y, d.nut * (p ? 1 + .15 * Math.min(1, t.nut / 100) : src && this.team(src) === -1 ? .7 : 1)); // a wild hunter eats part of its kill
     if (this.zero === t) { this.zero = null; } if (this.omega === t) this.omega = null;
     for (const q of this.players) if (q.ctrl === t.id && q.ent !== t) { q.ctrl = q.ent.id; q.ent.poss = 0; }
     if (p && p.ent === t) {
@@ -209,21 +253,24 @@ export class World {
 
   // ---------- food and evolution ----------
   need(e: Ent) { return NEED[DEFS[e.kind].tier] * this.needMul; }
-  feed(p: Player, n: number, ess: number, quiet = false) {
+  /** `mul` is the diet bonus. It speeds up growth but not essence, so a favourite food never decides your evolution for you. */
+  feed(p: Player, n: number, ess: number, quiet = false, mul = 1) {
     if (!p.alive) return; const e = p.ent; n *= this.foodMul;
-    e.nut = Math.min(e.nut + n, DEFS[e.kind].tier === 4 ? 2000 : this.need(e)); p.ess[ess] += n;
-    if (!quiet) { e.hp = Math.min(e.maxHp, e.hp + n * .55); this.emit({ k: 'food', x: e.x, y: e.y, s: e.id, n: Math.round(n), c: ess, to: p.pid }); }
+    e.nut = Math.min(e.nut + n * mul, DEFS[e.kind].tier === 4 ? 2000 : this.need(e)); p.ess[ess] += n;
+    if (!quiet) { e.hp = Math.min(e.maxHp, e.hp + n * .55); this.emit({ k: 'food', x: e.x, y: e.y, s: e.id, n: Math.round(n * mul), c: ess, r: mul, to: p.pid }); }
     if (e.kind === K.zero && !quiet) { e.hoard += n; while (e.hoard > 30) { e.hoard -= 30; if (this.puppets().length < 60) { const k = this.rng.pick(e.nut > 200 ? [K.lurker, K.furnace, K.coil, K.watcher] : [K.mite, K.watcher, K.lurker]); const s = this.freeSpot(e.x, e.y, 2, 5, 1); this.spawnActor(k, s.x, s.y); this.emit({ k: 'ring', x: s.x, y: s.y, r: 2, c: 0xfff0c2 }); } } }
   }
   chomp(e: Ent) {
     const it = this.foodNear(e); if (!it) return;
-    this.emit({ k: 'chomp', x: it.x, y: it.y, s: e.id, n: it.t, loud: 9 }); if (!this.auth) return;
+    this.emit({ k: 'chomp', x: it.x, y: it.y, s: e.id, n: it.t, c: it.kind, loud: 9 }); if (!this.auth) return;
     const p = this.playerOf(e); if (!p) return;
     if (it.t === I_MUTAGEN) { this.items.delete(it.id); const o = TIERS[DEFS[e.kind].tier].filter(k => k !== e.kind && k !== K.ultimate && k !== K.zero); const nut = e.nut, h = e.hp / e.maxHp; this.setKind(e, this.rng.pick(o)); e.nut = nut; e.hp = e.maxHp * Math.max(.5, h); this.emit({ k: 'evolve', x: e.x, y: e.y, s: e.id, n: e.kind, t: p.pid, loud: 40 }); return; }
-    const age = (this.tick - it.born) * DT, ess = FOOD_ESS(it, age);
-    if (it.t === I_FRUIT) { it.n = 0; it.seen = this.rng.range(38, 62); this.feed(p, 10, BLOOM); p.ess[BLOOM] -= 4 * this.foodMul; return; }
-    const bite = Math.min(it.n, 7 + 4 * DEFS[e.kind].tier); it.n -= bite; this.feed(p, bite, ess); if (it.kind !== undefined && age <= FRESH && ess !== 0) { p.ess[ess] -= bite * this.foodMul * .5; p.ess[0] += bite * this.foodMul * .5; } if (it.n <= .5) this.items.delete(it.id);
+    const me = p.ent, age = (this.tick - it.born) * DT, food = foodOf(it, age), mul = e.owner ? 1 : dietMul(me, food), /* copies are not picky */ ess = FOOD_ESS(it, age);
+    if (it.t === I_FRUIT) { const n = FOODS[food].v * PLANT_TIER[DEFS[me.kind].tier]; this.graze(it); this.feed(p, n, ess, false, mul); p.ess[ess] -= n * .4 * this.foodMul; this.tasted(me, food, n); return; }
+    const bite = Math.min(it.n, 7 + 4 * DEFS[e.kind].tier); it.n -= bite; this.feed(p, bite, ess, false, mul); this.tasted(me, food, bite); if (it.kind !== undefined && age <= FRESH && ess !== 0) { p.ess[ess] -= bite * this.foodMul * .5; p.ess[0] += bite * this.foodMul * .5; } if (it.n <= .5) this.rot(it);
   }
+  /** Envy tires of a food once it has filled up on it. */
+  private tasted(e: Ent, f: number, n: number) { if (e.kind !== K.envy) return; if (f !== e.ateF) { e.ateF = f; e.ateN = 0; } if ((e.ateN += n) > 60 && f !== BIG && !bored(e.ate).includes(f)) { e.ate = f + 1 + 9 * (e.ate % 9); e.ateN = 0; } }
   finishEvolve(e: Ent) {
     const p = this.playerOf(e); e.act = A_NONE; if (!p) return; const t = DEFS[e.kind].tier; if (t >= 4) return;
     const next = TIERS[t + 1], sum = p.ess.reduce((a, b) => a + b, 0) || 1; let r = this.rng.next(), k = next[0];
@@ -308,7 +355,7 @@ export class World {
 
   // ---------- host step ----------
   step() {
-    this.tick++; const T = this.tick, sec = T % TPS === 0;
+    this.tick++; while (this.noises.length && this.noises[0].t < this.tick - 8) this.noises.shift(); const T = this.tick, sec = T % TPS === 0;
     for (const p of this.players) {
       if (!p.alive) { if (!p.out && !this.over) { p.respawn -= DT; if (p.respawn <= 0) this.placePlayer(p); } while (p.q.length > 1) { const i = p.q.shift()!; p.ack = i.seq; } continue; }
       const e = this.ents.get(p.ctrl) ?? p.ent;
@@ -345,6 +392,8 @@ export class World {
     const e = p.ent; if (!p.alive) return;
     if (e.act === A_NONE && e.nut >= this.need(e) && e.hurtT > 2 && !e.poss && DEFS[e.kind].tier < 4) { e.act = A_EVO; e.actT = 0; e.inv = 0; this.emit({ k: 'start', x: e.x, y: e.y, s: e.id, n: A_EVO, loud: 30 }); }
     if (e.mark) { const t = this.ents.get(e.mark); if (!t || dist(t, e) > 60) e.mark = 0; }
+    const tm = DEFS[e.kind].temper; if (tm === 'brawl') e.grit = clamp(e.grit + (this.tick - e.clash < 3 * TPS ? DT / 8 : -DT / 4), 0, 1);
+    if (tm === 'avoid' && sec) { const eyes = this.eyes(p.pid); let b: Ent | null = null, bd = 27; for (const t of this.ents.values()) { const d = dist(e, t), D = DEFS[t.kind]; if (d > bd || !D.tier || !D.acts.length || D.still || !this.foe(e, t) || (t.pid < 0 && !['hunt', 'lurk', 'fixate', 'reclaim'].includes(D.ai?.style ?? '')) || ((e.x - t.x) * t.vx + (e.y - t.y) * t.vy) / (d || 1) < 1 || this.visible(p, t, eyes)) continue; bd = d; b = t; } if (b) this.emit({ k: 'danger', x: b.x, y: b.y, to: p.pid }); }
     if (e.kind === K.greed) {
       if (e.carry) { const it = this.items.get(e.carry); if (!it) e.carry = 0; else { const d = dist(e, it), m = 2.2; if (d > m) { it.x = e.x + (it.x - e.x) / d * m; it.y = e.y + (it.y - e.y) / d * m; } } }
       if (sec) { let n = 0; for (const it of this.items.values()) if (it.t === I_CORPSE && it.id !== e.carry && Math.hypot(it.x - e.nx, it.y - e.ny) < 7) { n++; it.born = Math.max(it.born, this.tick - 40 * TPS); } e.hoard = n; }
@@ -356,8 +405,11 @@ export class World {
   private itemsTick(sec: boolean) {
     for (const it of this.items.values()) {
       const age = (this.tick - it.born) * DT;
-      if (it.t === I_CORPSE && age > CORPSE_LIFE) this.items.delete(it.id);
-      else if (it.t === I_FRUIT && it.n < 1 && sec && (it.seen = (it.seen ?? 1) - 1) <= 0) { it.n = 1; it.born = this.tick; }
+      if (it.t === I_CORPSE && age > CORPSE_LIFE) this.rot(it);
+      else if (it.t === I_FRUIT && sec) {
+        if (it.kind === FUNGUS && it.n >= 1 && age > 110) this.items.delete(it.id);
+        else if (it.n < it.max && (it.seen = (it.seen ?? 1) - 1) <= 0) { it.n++; it.born = this.tick; if (it.n < it.max) it.seen = this.growTime(it); if (it.kind === FRUIT) for (const o of this.items.values()) if (o.t === I_FRUIT && o.kind === FRUIT && o.own === it.own) { o.n = o.max; o.seen = 0; } } // a ring ripens together
+      }
       else if (it.t === I_NEST && sec) { const o = this.ents.get(it.own); if (!o || (it.pid >= 0 && o.kind !== K.greed)) this.items.delete(it.id); }
       else if (it.t === I_SNARE) { if (age > 90 || !this.players[it.pid]?.alive || this.players[it.pid].ent.kind !== K.greed) { this.items.delete(it.id); continue; }
         for (const e of this.ents.values()) if (this.team(e) !== it.pid && !DEFS[e.kind].fly && !DEFS[e.kind].still && dist(e, it) < 1.1 + DEFS[e.kind].r * .5) { const o = this.players[it.pid].ent; this.hurt(e, 26, o, { stun: 1.3 }, it.x, it.y); this.emit({ k: 'snap', x: it.x, y: it.y, loud: 50 }); this.items.delete(it.id); break; } }
@@ -370,7 +422,7 @@ export class World {
       const c = this.rng.pick(own); const x = (c % CN + .5) * CS - 80, y = (Math.floor(c / CN) + .5) * CS - 80, a = this.rng.int(4); if (this.claim(x + [CS, -CS, 0, 0][a], y + [0, 0, CS, -CS][a])) break;
     }
     if (this.tick % 15) return;
-    for (const it of [...this.items.values()]) if (this.claimed(it.x, it.y)) { if (it.t === I_CORPSE && it.n > 0) { const b = Math.min(it.n, 5); it.n -= b; this.feed(p, b * .8, ROT); if (it.n <= .5) this.items.delete(it.id); } else if (it.t === I_FRUIT && it.n >= 1) { it.n = 0; it.seen = 45; this.feed(p, 9, BLOOM); } }
+    for (const it of [...this.items.values()]) if (this.claimed(it.x, it.y)) { if (it.t === I_CORPSE && it.n > 0) { const b = Math.min(it.n, 5); it.n -= b; this.feed(p, b * .8, ROT); if (it.n <= .5) this.rot(it); } else if (it.t === I_FRUIT && it.n >= 1) { const f = FOODS[it.kind]; this.graze(it); this.feed(p, f.v * .9, f.ess); } }
     for (const t of [...this.ents.values()]) if (this.team(t) !== p.pid && !DEFS[t.kind].fly && this.claimed(t.x, t.y)) { t.slow = Math.max(t.slowT > 0 ? t.slow : 0, .22); t.slowT = Math.max(t.slowT, .8); this.dot(t, DEFS[t.kind].tier <= 1 && t.pid < 0 ? 6 : 2.6, e); }
   }
   private director(sec: boolean) {
@@ -380,6 +432,7 @@ export class World {
     if (this.omega) for (const p of this.players) if (p.alive && p.ent !== this.omega && p.ent.inv <= 0) this.dot(p.ent, Math.min(6, 1.3 + this.omega.nut * .009), this.omega, true);
     const n = new Map<number, number>(); for (const e of this.ents.values()) if (e.pid < 0) n.set(e.kind, (n.get(e.kind) ?? 0) + 1);
     if (this.maw >= WR - 20) for (let i = 0; i < DEFS.length; i++) { const a = DEFS[i].ai; if (!a?.count) continue; const g = a.group ?? 1; if ((n.get(i) ?? 0) + g <= a.count && this.rng.next() < (DEFS[i].tier >= 3 ? .02 : DEFS[i].tier === 2 ? .06 : .16)) this.spawnNeutral(i); }
+    if (this.maw >= WR - 20 && this.rng.next() < .4) { let c = 0; for (const it of this.items.values()) if (it.t === I_CORPSE && ageOf(this, it) > FRESH) c++; if (c < 15) this.remains(); }
     if (this.tick % (75 * TPS) === 0) { const s = this.freeSpot(0, 0, 5, 55, 1); if (this.rng.next() < .5) { this.item(I_MUTAGEN, 0, s.x, s.y, 1, -1); this.emit({ k: 'rare', x: s.x, y: s.y, n: 0, g: 1 }); } else { this.spawnActor(K.glimmer, s.x, s.y).life = 90; this.emit({ k: 'rare', x: s.x, y: s.y, n: 1, g: 1 }); } }
   }
   /** Practice arena controls. */
@@ -389,6 +442,7 @@ export class World {
     if (c === 'spawn') { const m = p.ent, near = this.mode === 'tutorial'; let s = this.freeSpot(m.x, m.y, 5, 9, 1); for (let k = 0; near && k < 40; k++) { s = this.freeSpot(m.x, m.y, 4, 6, 1); if (Math.abs(s.y - m.y) < 3 && los(this.map, m.x, m.y, s.x, s.y)) break; } this.spawnActor(n, s.x, s.y).face = Math.atan2(m.y - s.y, m.x - s.x); }
     if (c === 'feed') p.ent.nut = Math.max(p.ent.nut, Math.min(n, this.need(p.ent) - 1));
     if (c === 'corpse') { const s = this.freeSpot(p.ent.x, p.ent.y, 2, 4, 1); this.corpse(n, s.x, s.y, 40); }
+    if (c === 'plant') { const s = this.freeSpot(p.ent.x, p.ent.y, 2.4, 4, .6); this.plant(n, s.x, s.y); }
     if (c === 'clear') for (const x of [...this.ents.values()]) if (x.pid < 0) this.ents.delete(x.id);
     if (c === 'need') this.needMul = n;
   }

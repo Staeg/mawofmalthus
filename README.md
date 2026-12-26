@@ -5,6 +5,8 @@ Eat, evolve and outlast. A bioluminescent battle of strange creatures for one to
 ## How it plays
 
 - Everyone starts as a Tier 1 creature. Eat to fill the bar and evolve. What you eat decides what you are likely to become.
+- Every creature has favourite foods worth two or three times as much. They shine, and carry two or three gold pips. Food that doesn't suit you stays dim.
+- Every creature also has a temperament: Avoiders eat on the move, Opportunists punish the wounded, Brawlers toughen up as a fight goes on, and Assassins hit hardest when unseen.
 - Dying costs half your progress, but you keep your Tier.
 - When anyone reaches Tier 4, death becomes permanent for everyone. The last one alive wins.
 
@@ -14,7 +16,7 @@ Eat, evolve and outlast. A bioluminescent battle of strange creatures for one to
 | Attack | Left click | Big button (tap to auto-aim, drag to aim) |
 | Ability | Right click | Small button |
 | Second ability | Space | Small button |
-| Eat | Hold E | Hold Eat |
+| Eat | Automatic. E switches it off and on | Automatic. Eat switches it off and on |
 | Map, and what your creature does | Tab or M | Tap the round map |
 | What your creature does, without the map | C | |
 

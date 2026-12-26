@@ -19,7 +19,9 @@ export class Controls {
   button(bit: number, e: PointerEvent) { this.onFirst(); if (!this.enabled) return; this.bits.set(e.pointerId, bit); if (bit === ATK && this.aimStick.id < 0) Object.assign(this.aimStick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0, on: false }); this.press(bit); }
   private move(s: { x: number; y: number; dx: number; dy: number }, e: PointerEvent, r: number) { let x = (e.clientX - s.x) / r, y = (e.clientY - s.y) / r; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; if (s === this.stick) { s.x = e.clientX - x * r; s.y = e.clientY - y * r; } } s.dx = x; s.dy = y; }
   private touchDown(e: PointerEvent) { this.touch = true; if (this.stick.id < 0 && e.clientX < innerWidth * .6) Object.assign(this.stick, { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, dy: 0 }); }
-  press(b: number) { if (this.onPress(b)) return; this.held |= b; this.latch |= b; this.edge = true; }
+  /** Eating happens by itself while this is on. The eat button switches it. */
+  auto = true; onAuto: (on: boolean) => void = () => { };
+  press(b: number) { if (b === EAT) { this.auto = !this.auto; this.edge = true; this.onAuto(this.auto); return; } if (this.onPress(b)) return; this.held |= b; this.latch |= b; this.edge = true; }
   release(b: number) { if (this.held & b) { this.held &= ~b; this.edge = true; } }
   clear() { this.held = this.latch = 0; this.keys.clear(); this.stick.id = this.aimStick.id = -1; this.stick.dx = this.stick.dy = 0; this.aimStick.on = false; this.bits.clear(); }
   /** Where the pointer meets the ground. */
@@ -28,7 +30,7 @@ export class Controls {
     this.v.set(this.mx / innerWidth * 2 - 1, 1 - this.my / innerHeight * 2); this.ray.setFromCamera(this.v, cam); const o = this.ray.ray.origin, r = this.ray.ray.direction; let h = heightAt(map, x, y) + .5; for (let i = 0; i < 4; i++) { const t = (h - o.y) / Math.min(-.05, r.y); this.aim.x = o.x + r.x * t; this.aim.y = o.z + r.z * t; h = heightAt(map, this.aim.x, this.aim.y) + .5; }
   }
   sample(): Input {
-    const i = idle(), k = this.keys; if (this.enabled) { i.mx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + this.stick.dx; i.my = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + this.stick.dy; i.b = this.held | this.latch; } const l = Math.hypot(i.mx, i.my); if (l > 1) { i.mx /= l; i.my /= l; }
+    const i = idle(), k = this.keys; if (this.enabled) { i.mx = (k.has('KeyD') || k.has('ArrowRight') ? 1 : 0) - (k.has('KeyA') || k.has('ArrowLeft') ? 1 : 0) + this.stick.dx; i.my = (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0) - (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) + this.stick.dy; i.b = this.held | this.latch | (this.auto ? EAT : 0); } const l = Math.hypot(i.mx, i.my); if (l > 1) { i.mx /= l; i.my /= l; }
     i.x = this.aim.x; i.y = this.aim.y; this.latch = 0; const p = this.mapPick; if (p) { i.x = p.x; i.y = p.y; if (p.n-- > 0) i.b |= p.bit; else this.mapPick = null; } return i;
   }
 }

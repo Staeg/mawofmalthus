@@ -114,7 +114,7 @@ A page at `/?lab` with a dummy, a moving target and live sliders for every feel 
 
 - Left thumb: floating movement stick.
 - Right thumb: attack button. Tap aims at the nearest target, drag aims manually.
-- Ability buttons use the same tap or drag rule. Eat appears only when food is near.
+- Ability buttons use the same tap or drag rule. Eating is automatic; the Eat button switches it off and on.
 - Modest aim assist on touch only.
 - Vibration on Android. iPhone browsers don't offer vibration to web pages, so sound and visuals must carry the impact there.
 

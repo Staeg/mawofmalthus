@@ -10,5 +10,5 @@ import { botThink } from '../src/ai/bot';
 const bots = (seed: number, n: number) => { const w = new World(seed, true); w.think = neutralThink; w.thinkBot = botThink; for (let i = 0; i < n; i++) w.addPlayer('b', 'b' + i, 2); return w; };
 
 describe('map', () => {
-  it('gives every seed fair, open starts', () => { for (let s = 1; s < 40; s++) { const m = genMap(s); expect(m.spawns.length).toBeGreaterThanOrEqual(8); expect(new Set(m.biome).size).toBe(3); for (const p of m.spawns) { expect(blockedAt(m, p.x, p.y, .8)).toBe(false); expect(inWater(m, p.x, p.y)).toBe(false); expect(m.fruits.some(f => Math.hypot(f.x - p.x, f.y - p.y) < 13)).toBe(true); } } });
+  it('gives every seed fair, open starts', () => { for (let s = 1; s < 40; s++) { const m = genMap(s); expect(m.spawns.length).toBeGreaterThanOrEqual(8); expect(new Set(m.biome).size).toBe(3); for (const p of m.spawns) { expect(blockedAt(m, p.x, p.y, .8)).toBe(false); expect(inWater(m, p.x, p.y)).toBe(false); expect(m.plants.some(f => Math.hypot(f.x - p.x, f.y - p.y) < 13)).toBe(true); } } });
 });

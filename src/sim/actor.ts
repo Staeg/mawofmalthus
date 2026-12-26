@@ -36,13 +36,17 @@ export class Ent {
   stun = 0; slow = 0; slowT = 0; poi = 0; poiT = 0; boost = 0; brace = 0; inv = 0; idle = 0; haste = 0;
   nut = 0; mark = 0; stA = 0; stB = 0; carry = 0; poss = 0; sealed = 0;
   mDmg = 1; mSpd = 1; mCd = 1; hoard = 0; nx = 999; ny = 999; dashA = 0;
+  /** Envy's last two filling foods, packed. A Brawler's toughness from fighting, 0 to 1. */
+  ate = 0; grit = 0;
   // Host only
   dotT = 0; dotV = 0; dotBy = 0; reveal = 0; life = Infinity; hurtT = 99; by = 0; born = 0; rew = 0; moved = 0; owner = 0;
   hx = new Float32Array(8); hy = new Float32Array(8);
-  ai: any = null; cloak = 0; dead = false;
+  ai: any = null; cloak = 0; dead = false; nap = false;
+  /** Last attacker, the tick of the last blow given or taken, and Envy's current meal. */
+  foe = 0; clash = -999; ateF = -1; ateN = 0;
 }
 /** Fields a client needs to continue its own creature exactly. Order is the wire format. */
-export const PRED: (keyof Ent)[] = ['x', 'y', 'vx', 'vy', 'face', 'hp', 'maxHp', 'act', 'actT', 'actA', 'aimX', 'aimY', 'cd1', 'cd2', 'cd3', 'buf', 'bufT', 'prev', 'stun', 'slow', 'slowT', 'poi', 'poiT', 'boost', 'brace', 'inv', 'idle', 'haste', 'nut', 'mark', 'stA', 'stB', 'carry', 'poss', 'sealed', 'mDmg', 'mSpd', 'mCd', 'hoard', 'nx', 'ny', 'dashA'];
+export const PRED: (keyof Ent)[] = ['x', 'y', 'vx', 'vy', 'face', 'hp', 'maxHp', 'act', 'actT', 'actA', 'aimX', 'aimY', 'cd1', 'cd2', 'cd3', 'buf', 'bufT', 'prev', 'stun', 'slow', 'slowT', 'poi', 'poiT', 'boost', 'brace', 'inv', 'idle', 'haste', 'nut', 'mark', 'stA', 'stB', 'carry', 'poss', 'sealed', 'mDmg', 'mSpd', 'mCd', 'hoard', 'nx', 'ny', 'dashA', 'ate', 'grit'];
 
 export const RELEASE: Act = { name: 'Return', desc: 'Snap back into your own body.', icon: '⟲', wind: 0, act: .1, rec: .1, cd: .3, fire(w, e) { w.unpossess(e); } };
 
@@ -83,7 +87,7 @@ function start(w: World, e: Ent, slot: number, inp: Input) {
     e.dashA = A.dir === 'move' ? mv : A.dir === 'back' ? e.actA + Math.PI : A.dir === 'side' ? e.actA + (wrap(mv - e.actA) >= 0 ? 1 : -1) * Math.PI / 2 : e.actA;
   }
   if (slot !== A_SPC || !A.dash) e.face = turnTo(e.face, e.actA, 1.6);
-  w.emit({ k: 'start', x: e.x, y: e.y, s: e.id, n: slot, loud: A.loud });
+  w.emit({ k: 'start', x: e.x, y: e.y, s: e.id, n: slot, loud: A.loud ?? (slot === A_ATK && DEFS[e.kind].temper === 'brawl' ? 30 : undefined) });
   A.start?.(w, e);
   for (let i = 0, h = A.hits ?? [0]; i < h.length; i++) if (A.wind + h[i] <= 0) fire(w, e, A, i);
 }
@@ -129,13 +133,13 @@ export function stepActor(w: World, e: Ent, inp: Input) {
         }
       }
     } else if (e.act === A_EAT) {
-      const p = Math.floor(e.actT / .34); e.actT += DT; mv = .28; tr = .5;
+      const p = Math.floor(e.actT / .34); e.actT += DT; mv = d.temper === 'avoid' ? 1 : .6; tr = .9;
       if (!(b & EAT) || (want && ready(w, e, want)) || !w.foodNear(e)) stopAct(w, e);
       else if (Math.floor(e.actT / .34) > p) w.chomp(e);
     } else if (e.act === A_EVO) { e.actT += DT; mv = 0; tr = 0; want = 0; if (w.auth && e.actT >= 2) w.finishEvolve(e); }
     if (e.act === A_NONE) {
       if (want && ready(w, e, want)) { start(w, e, want, inp); const A = getAct(e, e.act); if (A) { mv = A.move ?? .45; tr = A.turn ?? .6; if (A.dash && A.wind <= 0) dashing = A.dash; } }
-      else if (b & EAT && !d.neutral && w.foodNear(e)) { e.act = A_EAT; e.actT = 0; w.emit({ k: 'start', x: e.x, y: e.y, s: e.id, n: A_EAT }); }
+      else if (b & EAT && !(b & ATK) && !want && !d.neutral && w.foodNear(e)) { e.act = A_EAT; e.actT = 0; w.emit({ k: 'start', x: e.x, y: e.y, s: e.id, n: A_EAT }); }
     }
     for (let s = 1; s <= 3; s++) if (press & bitOf[s] && e.act !== s && e.buf === s && (cdOf(e, s) > .14 || (getAct(e, s)?.can && !getAct(e, s)!.can!(w, e)))) { e.buf = 0; w.emit({ k: 'deny', x: e.x, y: e.y, s: e.id, n: s }); }
   }

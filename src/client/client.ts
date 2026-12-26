@@ -3,7 +3,7 @@ import { Ent, PRED, stepActor } from '../sim/actor';
 import { CN, DT, Ev, Input, TPS, WR, lerp, wrap } from '../sim/core';
 import { K } from '../sim/defs';
 import { MapData } from '../sim/map';
-import { F_BRACE, F_CLOAK, F_INV, F_MINI, F_SEAL, F_SLOW, NetEnt, NetItem, Snap, decode, packInputs, quantize } from '../host/codec';
+import { F_BRACE, F_CLOAK, F_GRIT, F_INV, F_MINI, F_SEAL, F_SLOW, NetEnt, NetItem, Snap, decode, packInputs, quantize } from '../host/codec';
 import { Meta, unpackBits } from '../host/host';
 
 export interface Link { send(b: ArrayBuffer): void; cmd?(c: string, n: number): void; close(): void; remote: boolean; onSnap?: (b: ArrayBuffer) => void; onEvents?: (e: Ev[]) => void; onMeta?: (m: Meta) => void; onEnd?: (why: string) => void; ping?: number }
@@ -31,7 +31,7 @@ export class Client {
     if (this.snap && s.tick <= this.snap.tick) return;
     this.snap = s; this.snaps.push(s); if (this.snaps.length > 14) this.snaps.shift();
     this.w.maw = s.maw; this.w.tick = s.tick; this.items = s.items;
-    this.w.items.clear(); for (const i of s.items) this.w.items.set(i.id, { id: i.id, t: i.t, kind: i.kind, x: i.x, y: i.y, n: i.n, max: 1, born: 0, pid: i.mine ? this.pid : -1, own: 0 });
+    this.w.items.clear(); for (const i of s.items) this.w.items.set(i.id, { id: i.id, t: i.t, kind: i.kind, x: i.x, y: i.y, n: i.n, max: 1, born: s.tick - i.age * TPS, pid: i.mine ? this.pid : -1, own: 0 });
     if (!s.own) { this.me = null; this.pending.length = 0; return; }
     const me = this.me, fresh = !me || me.id !== s.ctrl, e = me && !fresh ? me : (this.me = new Ent()); const px = e.x, py = e.y;
     e.id = s.ctrl; e.pid = this.pid;
@@ -82,7 +82,7 @@ export class Client {
   }
   /** Your creature as drawn this frame. Extrapolated by the leftover time, so motion is smooth at any frame rate. */
   mine(): View | null {
-    const e = this.me; if (!e || !this.snap?.alive) return null; const fl = (e.stun > 0 ? 1 : 0) | (e.slowT > 0 ? F_SLOW : 0) | (e.boost > 0 ? 4 : 0) | (e.brace > 0 ? F_BRACE : 0) | (e.inv > 0 ? F_INV : 0) | (e.sealed > 0 ? F_SEAL : 0) | (e.poi > 0 ? 256 : 0);
+    const e = this.me; if (!e || !this.snap?.alive) return null; const fl = (e.stun > 0 ? 1 : 0) | (e.slowT > 0 ? F_SLOW : 0) | (e.boost > 0 ? 4 : 0) | (e.brace > 0 ? F_BRACE : 0) | (e.inv > 0 ? F_INV : 0) | (e.sealed > 0 ? F_SEAL : 0) | (e.poi > 0 ? 256 : 0) | (e.grit > .25 ? F_GRIT : 0);
     return { id: e.id, kind: e.kind, x: e.x + this.lvx * this.acc + this.ex, y: e.y + this.lvy * this.acc + this.ey, vx: e.vx, vy: e.vy, face: this.drawnFace(), hp: e.hp / e.maxHp, act: e.act, actT: Math.max(0, e.actT + (e.act ? this.acc : 0)), actA: e.act >= 1 && e.act <= 3 ? e.actA : e.face, fl, team: this.pid, ex: e.kind === K.envy ? (e.act === 3 ? e.stB : e.stA) : e.kind === K.sloth ? 20 + 15 * Math.min(8, e.idle) : Math.min(255, e.nut / 4), me: true, nut: e.nut, mark: e.mark };
   }
   get stale() { return this.lastSnapAt > 0 && performance.now() - this.lastSnapAt > 2500; }

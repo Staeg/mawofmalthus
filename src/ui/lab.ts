@@ -1,5 +1,6 @@
 import type { Game } from '../main';
 import { DEFS, K, PLAYABLE } from '../sim/defs';
+import { FOODS } from '../sim/food';
 import { FEEL } from '../feel/profiles';
 import { css, el } from './hud';
 /** Practice arena panel. With ?lab it also exposes every feel value, and exports what you tuned. */
@@ -8,5 +9,5 @@ export function labPanel(g: Game, full: boolean) {
   const values = () => { if (!full) return; vs.innerHTML = '<h3>Feel</h3>'; const F = FEEL[kind] as any; const add = (n: string, o: any, k: string, a: number, b: number, st: number) => { const l = el(`<label>${n}<input type="range" min="${a}" max="${b}" step="${st}" value="${o[k]}"><span>${o[k]}</span></label>`); l.querySelector('input')!.oninput = e => { o[k] = Number((e.target as HTMLInputElement).value); l.querySelector('span')!.textContent = String(o[k]); }; vs.append(l); };
     add('Hit stop', F, 'stop', 0, 160, 2); add('Camera kick', F, 'kick', -.4, .8, .02); add('Shake', F, 'shake', 0, 1, .02); add('Sparks', F, 'sparks', 0, 40, 1); add('Swing', F, 'arc', 0, 2, .05); add('Vibration', F, 'buzz', 0, 120, 2); const b = el('<button>Copy values as JSON</button>') as HTMLButtonElement; b.onclick = () => { const { stop, kick, shake, sparks, arc, buzz } = F; void navigator.clipboard?.writeText(JSON.stringify({ [DEFS[kind].key]: { stop, kick, shake, sparks, arc, buzz } }, null, 2)).then(() => g.toast('Copied.'), () => g.toast('Could not copy.')); }; vs.append(b); };
   for (const k of PLAYABLE) { const b = el(`<button style="color:${css(DEFS[k].glow)}">${DEFS[k].name}</button>`) as HTMLButtonElement; b.onclick = () => { kind = k; link.cmd?.('kind', k); p.classList.add('shut'); values(); b.blur(); }; ks.append(b); }
-  const add = (n: string, c: string, k: number) => { const b = el(`<button>${n}</button>`) as HTMLButtonElement; b.onclick = () => { link.cmd?.(c, k); b.blur(); }; ss.append(b); }; add('Dummy', 'spawn', K.dummy); add('Mites', 'spawn', K.mite); add('Watcher', 'spawn', K.watcher); add('Lurker', 'spawn', K.lurker); add('Furnace', 'spawn', K.furnace); add('Ram', 'spawn', K.ram); add('Corpse', 'corpse', K.coil); add('Clear', 'clear', 0); values(); return p;
+  const add = (n: string, c: string, k: number) => { const b = el(`<button>${n}</button>`) as HTMLButtonElement; b.onclick = () => { link.cmd?.(c, k); b.blur(); }; ss.append(b); }; add('Dummy', 'spawn', K.dummy); add('Mites', 'spawn', K.mite); add('Watcher', 'spawn', K.watcher); add('Lurker', 'spawn', K.lurker); add('Furnace', 'spawn', K.furnace); add('Ram', 'spawn', K.ram); add('Corpse', 'corpse', K.coil); add('Hind', 'spawn', K.hind); add('Wisp', 'spawn', K.wisp); FOODS.forEach((f, i) => { if (f.n) add(f.name, 'plant', i); }); add('Clear', 'clear', 0); values(); return p;
 }

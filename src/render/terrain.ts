@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { COMMON, Gfx, U } from './gfx';
 import { DESERT, GH, GN, JUNGLE, MOUNTAIN, MapData, O_BUSH, O_CRYSTAL, O_ROCK, O_SPIRE, O_TREE, cell, heightAt, inWater } from '../sim/map';
-import { Rng, WR, noise } from '../sim/core';
+import { FRUIT, LEAF, Rng, WR, noise } from '../sim/core';
 import { bake, ball, cone, gem, merge, rod } from './geo';
 
 const inst = /* glsl */`
@@ -88,7 +88,8 @@ export class Terrain {
     const bl: T.BufferGeometry[] = []; for (let i = 0; i < 16; i++) { const a = i * 2.4, r = .25 + (i % 5) * .16, h = .75 + (i % 4) * .22; bl.push(rod(Math.cos(a) * r * .5, 0, Math.sin(a) * r * .5, Math.cos(a) * (r + .3), h, Math.sin(a) * (r + .3), .13, .03)); if (i % 3 === 0) bl.push(ball(Math.cos(a) * (r + .3), h, Math.sin(a) * (r + .3), .07, .07, .07, 1.8, 5, 4)); } for (let i = 0; i < 5; i++) { const a = i * 1.256; bl.push(ball(Math.cos(a) * .5, .35, Math.sin(a) * .5, .5, .45, .5, 0, 7, 5)); }
     this.add(merge(bl), bush, by[7], 2, [2.6, 0x20c070, .25], .5);
     const st: T.BufferGeometry[] = []; for (let i = 0; i < 7; i++) { const a = i * .9; st.push(rod(0, 0, 0, Math.cos(a) * .5, .45 + (i % 3) * .2, Math.sin(a) * .5, .05, .02), ball(Math.cos(a) * .5, .45 + (i % 3) * .2, Math.sin(a) * .5, .13, .05, .13, .15, 6, 4)); }
-    this.add(merge(st), sceneryMat(0x5dff9b, 0x24503a), m.fruits.map((f, i) => ({ x: f.x, y: f.y, a: i, s: 1 })), 1, undefined, .2);
+    this.add(merge(st), sceneryMat(0x5dff9b, 0x24503a), m.plants.filter(f => f.f === FRUIT).map((f, i) => ({ x: f.x, y: f.y, a: i, s: 1 })), 1, undefined, .2);
+    this.add(merge(Array.from({ length: 6 }, (_, i) => rod(Math.cos(i * 2.4) * .3, 0, Math.sin(i * 2.4) * .5, Math.cos(i * 2.4) * .45, .35 + (i % 3) * .1, Math.sin(i * 2.4) * .7, .04, .015))), sceneryMat(0x2f7a50, 0x1d3f2e), m.plants.filter(f => f.f === LEAF).map((f, i) => ({ x: f.x, y: f.y, a: i, s: 1 })), 1, undefined, .15);
     // Small decoration, thinned out by quality
     const grass: any[] = [], shroom: any[] = [], fern: any[] = [], shard: any[] = [], tuft: any[] = [];
     for (let i = 0; i < 9000; i++) {
@@ -97,7 +98,7 @@ export class Terrain {
     }
     const bld = (n: number, h: number, w: number, tip: number) => merge(Array.from({ length: n }, (_, i) => { const a = i * 2.4, r = .1 + (i % 3) * .09; return merge([cone(Math.cos(a) * r, 0, Math.sin(a) * r, w, h * (.7 + (i % 3) * .2), Math.cos(a) * .35, Math.sin(a) * .35, 0), ...(tip ? [ball(Math.cos(a) * (r + .35 * h), h * (.7 + (i % 3) * .2) * .97, Math.sin(a) * (r + .35 * h), .035, .035, .035, tip, 4, 3)] : [])]); }));
     this.add(bld(6, .62, .05, 0), sceneryMat(0x40ffb0, 0x1f5a45), grass, 1, undefined, 0, true); this.add(bld(5, .75, .045, 2), sceneryMat(0xffb84a, 0x6a5530), tuft, 1, undefined, 0, true);
-    this.add(merge([rod(0, 0, 0, .03, .34, 0, .05, .035), bake(new T.SphereGeometry(.17, 8, 4, 0, 6.283, 0, 1.5), 1.5, .03, .32, 0, 1, .7, 1), rod(.2, 0, .1, .22, .2, .1, .035, .025), bake(new T.SphereGeometry(.1, 7, 4, 0, 6.283, 0, 1.5), 1.6, .22, .19, .1, 1, .7, 1)]), sceneryMat(0x4ad8ff, 0x24404a), shroom, 1, [1.5, 0x2aa8e0, .3], 0, true);
+    this.add(merge([rod(0, 0, 0, .03, .34, 0, .05, .035), bake(new T.SphereGeometry(.17, 8, 4, 0, 6.283, 0, 1.5), .5, .03, .32, 0, 1, .7, 1), rod(.2, 0, .1, .22, .2, .1, .035, .025), bake(new T.SphereGeometry(.1, 7, 4, 0, 6.283, 0, 1.5), .5, .22, .19, .1, 1, .7, 1)]), sceneryMat(0x4ad8ff, 0x24404a), shroom, 1, [1.5, 0x2aa8e0, .14], 0, true); // dim, so that only food shines
     this.add(bld(8, .8, .09, 0), sceneryMat(0x40ffb0, 0x17463a), fern, 1, undefined, 0, true); this.add(gem(0, .16, 0, .12, .42, .5), cry, shard, 1, undefined, 0, true);
   }
   update(x: number, y: number) {

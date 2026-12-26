@@ -1,9 +1,9 @@
 import type { Def } from '../defs';
-import { BLOOM, FLESH, ROT, SPARK } from '../core';
+import { BIG, BLOOM, CARRION, FLESH, FRUIT, FUNGUS, LEAF, LICHEN, REED, ROT, SMALL, SPARK } from '../core';
 
 export const T1: Def[] = [
   {
-    key: 'collector', name: 'Collector', epithet: 'Scarecrow', tier: 1, ess: ROT, hp: 100, speed: 6.2, acc: 8, stop: 7, turn: 11, r: .55, mass: 1, sight: 20, color: 0x6b5a3c, glow: 0xffb347, nut: 34,
+    key: 'collector', temper: 'avoid', diet: [CARRION, FUNGUS, SMALL], name: 'Collector', epithet: 'Scarecrow', tier: 1, ess: ROT, hp: 100, speed: 6.2, acc: 8, stop: 7, turn: 11, r: .55, mass: 1, sight: 20, color: 0x6b5a3c, glow: 0xffb347, nut: 34,
     desc: 'A shambling bundle of sticks that collects what others leave behind.', passive: 'Scalps last through every evolution, up to five.',
     acts: [
       { name: 'Rake', desc: 'Two quick scratches.', icon: '⫽', wind: .12, act: .2, rec: .2, cd: .1, dmg: 9, range: 2.4, arc: 1.6, hits: [0, .17], kb: 2, move: .6 },
@@ -12,7 +12,7 @@ export const T1: Def[] = [
     ],
   },
   {
-    key: 'traveler', name: 'Traveler', epithet: 'Blinkhound', tier: 1, ess: SPARK, hp: 86, speed: 7.1, acc: 16, stop: 18, turn: 18, r: .55, mass: .8, sight: 22, color: 0x2b3560, glow: 0x5cf0ff, nut: 34,
+    key: 'traveler', temper: 'opp', diet: [SMALL, FRUIT, LICHEN], name: 'Traveler', epithet: 'Blinkhound', tier: 1, ess: SPARK, hp: 86, speed: 7.1, acc: 16, stop: 18, turn: 18, r: .55, mass: .8, sight: 22, color: 0x2b3560, glow: 0x5cf0ff, nut: 34,
     desc: 'A six-eyed dog that is not always where it is.', passive: 'Your landing spot is always shown.',
     acts: [
       { name: 'Double nip', desc: 'Two very fast bites.', icon: '⁑', wind: .06, act: .12, rec: .17, cd: .06, dmg: 6.5, range: 2.1, arc: 1.2, hits: [0, .11], kb: 1, move: .8 },
@@ -21,7 +21,7 @@ export const T1: Def[] = [
     ],
   },
   {
-    key: 'splitter', name: 'Splitter', epithet: 'Grey Goo', tier: 1, ess: BLOOM, hp: 116, speed: 5.9, acc: 5, stop: 2.6, turn: 9, r: .7, mass: 1.2, sight: 18, color: 0x5f7d84, glow: 0x8dffcf, nut: 34,
+    key: 'splitter', temper: 'avoid', diet: [LEAF, REED, FUNGUS], name: 'Splitter', epithet: 'Grey Goo', tier: 1, ess: BLOOM, hp: 116, speed: 5.9, acc: 5, stop: 2.6, turn: 9, r: .7, mass: 1.2, sight: 18, color: 0x5f7d84, glow: 0x8dffcf, nut: 34,
     desc: 'An ooze that would rather be several oozes.', passive: 'You are fed by whatever your copies eat.',
     acts: [
       { name: 'Slap', desc: 'A wet, stretching slap.', icon: '≋', wind: .15, act: .1, rec: .32, cd: .08, dmg: 16, range: 2.7, arc: 1.4, kb: 5, move: .6 },
@@ -30,7 +30,7 @@ export const T1: Def[] = [
     ],
   },
   {
-    key: 'marker', name: 'Marker', epithet: 'Probe', tier: 1, ess: FLESH, hp: 94, speed: 6.5, acc: 22, stop: 26, turn: 22, r: .6, mass: 1, sight: 23, color: 0x7c3b32, glow: 0xff5470, nut: 34,
+    key: 'marker', temper: 'stalk', diet: [SMALL, BIG, REED], name: 'Marker', epithet: 'Probe', tier: 1, ess: FLESH, hp: 94, speed: 6.5, acc: 22, stop: 26, turn: 22, r: .6, mass: 1, sight: 23, color: 0x7c3b32, glow: 0xff5470, nut: 34,
     desc: 'A crab with one eye too many and a very long memory.', passive: 'Faster toward a marked equal, faster away from a marked superior.',
     acts: [
       { name: 'Pincer', desc: 'A crisp, clean snap.', icon: '⋊', wind: .08, act: .08, rec: .3, cd: .08, dmg: 14, range: 2.2, arc: 1.2, kb: 2, move: .7 },

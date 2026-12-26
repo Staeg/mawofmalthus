@@ -1,13 +1,15 @@
-import { Rng, WR, TAU, clamp, noise, smooth, wrap } from './core';
+import { FRUIT, LEAF, LICHEN, REED, Rng, WR, TAU, clamp, noise, smooth, wrap } from './core';
 
 export const JUNGLE = 0, MOUNTAIN = 1, DESERT = 2;
 export const O_TREE = 0, O_ROCK = 1, O_CRYSTAL = 2, O_SPIRE = 3, O_BUSH = 4;
 export const GN = 160, GH = 80;
 export interface Obs { x: number; y: number; r: number; t: number; s: number; solid: boolean }
+/** A place where food grows. `g` groups plants that ripen together, `e` counts steps from the end of a hedge. */
+export interface Plant { x: number; y: number; f: number; g: number; e: number }
 export interface Pool { x: number; y: number; r: number }
 export interface MapData {
   seed: number; arena: boolean; h: Float32Array; biome: Uint8Array; water: Uint8Array; block: Uint8Array;
-  obs: Obs[]; hash: Obs[][]; spawns: { x: number; y: number }[]; fruits: { x: number; y: number }[];
+  obs: Obs[]; hash: Obs[][]; spawns: { x: number; y: number }[]; plants: Plant[];
   pools: Pool[]; peak: { x: number; y: number };
 }
 const HC = 4, HN = GN / HC;
@@ -88,16 +90,30 @@ export function genMap(seed: number, arena = false): MapData {
   }
   for (const o of obs) for (let j = Math.floor(o.y - o.r); j <= o.y + o.r; j++) for (let i = Math.floor(o.x - o.r); i <= o.x + o.r; i++)
     if (Math.hypot(i + .5 - o.x, j + .5 - o.y) < o.r + .25) { const c = cell(i + .5, j + .5); if (block[c] !== 1) block[c] = o.solid ? 1 : 2; }
-  const fruits: { x: number; y: number }[] = [];
-  const fput = (x: number, y: number) => { if (Math.hypot(x, y) < WR - 4 && wet(x, y) < -.6 && !near(x, y, .9) && !fruits.some(f => Math.hypot(f.x - x, f.y - y) < 2.4)) { fruits.push({ x, y }); return true; } return false; };
+  // Food. Each plant has a recognisable place and pattern.
+  const plants: Plant[] = []; let grp = 0;
+  const grow = (f: number, x: number, y: number, g: number, e = 0, gap = 2.2, dry = .6, clear = .7) => { if (Math.hypot(x, y) > (arena ? 25 : WR - 4) || wet(x, y) > -dry || near(x, y, clear) || plants.some(p => Math.hypot(p.x - x, p.y - y) < gap)) return false; plants.push({ x, y, f, g, e }); return true; };
+  /** Leaf grows in long, gently curving hedges. */
+  const hedge = (x: number, y: number, n: number) => { let a = rng.range(0, TAU); const at: Plant[] = [], g = ++grp; for (let i = 0; i < n; i++) { if (grow(LEAF, x, y, g, 0, 1.25)) at.push(plants[plants.length - 1]); x += Math.cos(a) * 1.4; y += Math.sin(a) * 1.4; a += rng.range(-.3, .3); } at.forEach((p, i) => { p.e = Math.min(i, at.length - 1 - i); }); return at.length; };
   // Every start gets the same access to food, so no spawn is unfair.
-  for (const s of spawns) for (let k = 0, c = 0; k < 30 && c < 2; k++) { const a = rng.range(0, TAU), r = rng.range(5, 11); if (fput(s.x + Math.cos(a) * r, s.y + Math.sin(a) * r)) c++; }
-  if (!arena) {
-    for (const p of pools) for (let k = 0, c = 0; k < 20 && c < 3; k++) { const a = rng.range(0, TAU), r = p.r + rng.range(1, 3); if (fput(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r)) c++; }
-    for (let k = 0, c = 0; k < 200 && c < 16; k++) { const a = rng.range(0, TAU), r = Math.sqrt(rng.next()) * 72, x = Math.cos(a) * r, y = Math.sin(a) * r; if (biome[cell(x, y)] === JUNGLE && fput(x, y)) c++; }
-    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; fput(peak.x + Math.cos(a) * 2.6, peak.y + Math.sin(a) * 2.6); }
+  for (const s of spawns) {
+    for (let k = 0, c = 0; k < 40 && c < 2; k++) { const a = rng.range(0, TAU), r = rng.range(5, 11); if (grow(FRUIT, s.x + Math.cos(a) * r, s.y + Math.sin(a) * r, ++grp)) c++; }
+    for (let k = 0; !arena && k < 12; k++) { const a = rng.range(0, TAU), r = rng.range(7, 12), x = s.x + Math.cos(a) * r, y = s.y + Math.sin(a) * r; if (wet(x, y) < -2 && !near(x, y, 1) && hedge(x, y, 4) > 0) break; }
   }
-  return { seed, arena, h, biome, water, block, obs, hash, spawns, fruits, pools, peak };
+  if (arena) for (const [i, f] of [LEAF, REED, LICHEN].entries()) for (let k = 0; k < 3; k++) grow(f, 8 - k * 1.5, -13 + i * 3.2, ++grp, 0, 1.2);
+  else {
+    // Fruit: a ring around each of the largest trees. The whole ring ripens at once.
+    let rings = 0; for (const o of obs.filter(o => o.t === O_TREE && biome[cell(o.x, o.y)] === JUNGLE).sort((p, q) => q.r - p.r)) {
+      if (rings >= 11) break; if (plants.some(p => p.f === FRUIT && Math.hypot(p.x - o.x, p.y - o.y) < 11)) continue; const g = ++grp, a0 = rng.range(0, TAU), n0 = plants.length; for (let i = 0; i < 6; i++) grow(FRUIT, o.x + Math.cos(a0 + i * TAU / 6) * (o.r + 1.7), o.y + Math.sin(a0 + i * TAU / 6) * (o.r + 1.7), g, 0, 1.9, .6, .45); if (plants.length - n0 >= 3) rings++; else plants.length = n0;
+    }
+    for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; grow(FRUIT, peak.x + Math.cos(a) * 2.6, peak.y + Math.sin(a) * 2.6, grp + 1); } grp++;
+    for (let k = 0, c = 0; k < 200 && c < 11; k++) { const a = rng.range(0, TAU), r = Math.sqrt(rng.next()) * 68, x = Math.cos(a) * r, y = Math.sin(a) * r; if (biome[cell(x, y)] === MOUNTAIN || near(x, y, 1.2) || wet(x, y) > -3 || plants.some(p => p.f === LEAF && Math.hypot(p.x - x, p.y - y) < 14)) continue; if (hedge(x, y, 9) > 4) c++; }
+    // Reed: short lines on the shore of the river and every pool.
+    for (let k = 0, c = 0; k < 6000 && c < 62; k++) { const a = rng.range(0, TAU), r = Math.sqrt(rng.next()) * (WR - 5), x = Math.cos(a) * r, y = Math.sin(a) * r, d = wet(x, y); if (d < -1.5 || d > -.5) continue; if (noise(x * .13, y * .13, ns + 9) > .42 && grow(REED, x, y, ++grp, 0, 1.5, .4, .4)) c++; }
+    // Lichen: at the foot of mountain crystals.
+    let c = 0; for (const o of obs) { if (o.t !== O_CRYSTAL || c >= 26) continue; const a = rng.range(0, TAU); if (grow(LICHEN, o.x + Math.cos(a) * (o.r + .8), o.y + Math.sin(a) * (o.r + .8), ++grp, 0, 2, .6, .35)) c++; }
+  }
+  return { seed, arena, h, biome, water, block, obs, hash, spawns, plants, pools, peak };
 }
 
 export function heightAt(m: MapData, x: number, y: number) {

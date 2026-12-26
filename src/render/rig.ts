@@ -6,7 +6,7 @@ import { getAct, Ent } from '../sim/actor';
 import { MapData, heightAt } from '../sim/map';
 import { clamp, wrap } from '../sim/core';
 import type { View } from '../client/client';
-import { F_BOOST, F_BRACE, F_CLOAK, F_INV, F_MINI, F_POISON, F_PUPPET, F_SEAL, F_STUN } from '../host/codec';
+import { F_BOOST, F_BRACE, F_CLOAK, F_GRIT, F_INV, F_MINI, F_NAP, F_POISON, F_PUPPET, F_SEAL, F_STUN } from '../host/codec';
 
 const boneGeo = (() => { const p = [[0, -.06], [.7, -.04], [1, .04], [.93, .5], [.8, .96], [.55, 1.04], [0, 1.06]].map(a => new T.Vector2(a[0], a[1])); const g = new T.LatheGeometry(p, 7); g.deleteAttribute('uv'); return g; })();
 export function creatureMat(col: number, glow: number) {
@@ -67,8 +67,8 @@ export class Rig {
     this.doLegs(v, dt, sp); this.doChains(dt); this.resetLimbs = false; this.fresh = false;
     if (this.bones) { this.bones.count = this.nb; this.bones.instanceMatrix.needsUpdate = true; this.bones.geometry.attributes.aE.needsUpdate = true; }
     const m = this.mat.uniforms; this.flash = Math.max(0, this.flash - dt * 9); m.uF.value = this.flash * .8; m.uA.value = v.fl & F_CLOAK ? .16 : v.fl & F_INV && v.act !== 0 ? .5 : v.act === 2 && v.kind === 14 && v.actT > .1 ? .35 : 1;
-    m.uP.value = (1 + (v.fl & F_BOOST ? 1.6 + Math.sin(t * 22) * .5 : 0) + (v.act === 5 ? v.actT * 2 : 0) + s.w * .9) * (v.hp < .3 ? .75 + .35 * Math.sin(t * 9) : 1);
-    const ti = m.uTint.value as T.Vector4; if (v.fl & F_SEAL) ti.set(.25, .5, .42, .75); else if (v.fl & F_BRACE) ti.set(.5, .5, .55, .35); else if (v.fl & F_POISON) ti.set(.15, .75, .5, .22 + .1 * Math.sin(t * 6)); else if (v.fl & F_PUPPET) ti.set(1, .92, .7, .2); else if (v.fl & F_STUN) ti.set(1, 1, .6, .2); else ti.w *= .8;
+    m.uP.value = (1 + (v.fl & F_BOOST ? 1.6 + Math.sin(t * 22) * .5 : 0) + (v.act === 5 ? v.actT * 2 : 0) + s.w * .9) * (v.hp < .3 ? .75 + .35 * Math.sin(t * 9) : 1) * (v.fl & F_NAP ? .3 + .22 * Math.sin(t * 1.7) : 1);
+    const ti = m.uTint.value as T.Vector4; if (v.fl & F_SEAL) ti.set(.25, .5, .42, .75); else if (v.fl & F_BRACE) ti.set(.5, .5, .55, .35); else if (v.fl & F_POISON) ti.set(.15, .75, .5, .22 + .1 * Math.sin(t * 6)); else if (v.fl & F_PUPPET) ti.set(1, .92, .7, .2); else if (v.fl & F_STUN) ti.set(1, 1, .6, .2); else if (v.fl & F_GRIT) ti.set(1, .42, .12, .14); else ti.w *= .8;
   }
   resetLimbs = true;
   private anim(v: View, dt: number, t: number, sp: number, run: number, turn: number): St {

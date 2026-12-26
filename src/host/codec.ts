@@ -9,7 +9,7 @@ export interface NetEnt { id: number; kind: number; x: number; y: number; face: 
 export interface NetItem { id: number; t: number; kind: number; x: number; y: number; n: number; age: number; mine: boolean }
 export interface Snap { tick: number; ack: number; ctrl: number; body: number; alive: boolean; out: boolean; respawn: number; ess: number[]; scalps: number[]; maw: number; finale: boolean; over: boolean; own: Float32Array | null; kind: number; bodyKind: number; ents: NetEnt[]; items: NetItem[]; bodyHp: number; bx: number; by: number; nut: number }
 // Status flags
-export const F_STUN = 1, F_SLOW = 2, F_BOOST = 4, F_BRACE = 8, F_INV = 16, F_SEAL = 32, F_CLOAK = 64, F_MINI = 128, F_POISON = 256, F_PUPPET = 512, F_REVEAL = 1024;
+export const F_STUN = 1, F_SLOW = 2, F_BOOST = 4, F_BRACE = 8, F_INV = 16, F_SEAL = 32, F_CLOAK = 64, F_MINI = 128, F_POISON = 256, F_PUPPET = 512, F_REVEAL = 1024, F_NAP = 2048, F_GRIT = 4096;
 
 const P2 = 1 / 400, A2 = 65535 / TAU;
 class W { b = new ArrayBuffer(4096); v = new DataView(this.b); o = 0; u8(n: number) { this.v.setUint8(this.o++, Math.max(0, Math.min(255, n | 0))); } u16(n: number) { this.v.setUint16(this.o, n & 0xffff); this.o += 2; } u32(n: number) { this.v.setUint32(this.o, n >>> 0); this.o += 4; } f(n: number) { this.v.setFloat32(this.o, n); this.o += 4; } p(n: number) { this.v.setInt16(this.o, Math.max(-32767, Math.min(32767, Math.round(n / P2)))); this.o += 2; } a(n: number) { this.u16(Math.round(((n % TAU) + TAU) % TAU * A2)); } }
@@ -27,10 +27,11 @@ export function encode(w: World, p: Player): ArrayBuffer {
   o.u8(seen.length);
   for (const e of seen) {
     o.u16(e.id); o.u8(e.kind); o.p(e.x); o.p(e.y); o.a(e.face); o.u8(e.hp / e.maxHp * 255); o.u8(e.act); o.u8(e.actT * 70); o.a(e.act >= 1 && e.act <= 3 ? e.actA : e.face);
-    o.u16((e.stun > 0 ? F_STUN : 0) | (e.slowT > 0 ? F_SLOW : 0) | (e.boost > 0 ? F_BOOST : 0) | (e.brace > 0 ? F_BRACE : 0) | (e.inv > 0 ? F_INV : 0) | (e.sealed > 0 ? F_SEAL : 0) | (e.cloak ? F_CLOAK : 0) | (e.owner ? F_MINI : 0) | (e.poi > 0 || e.dotT > 0 ? F_POISON : 0) | (w.zero && w.team(e) === w.zero.pid && e.pid < 0 ? F_PUPPET : 0) | (e.reveal > 0 ? F_REVEAL : 0));
+    o.u16((e.stun > 0 ? F_STUN : 0) | (e.slowT > 0 ? F_SLOW : 0) | (e.boost > 0 ? F_BOOST : 0) | (e.brace > 0 ? F_BRACE : 0) | (e.inv > 0 ? F_INV : 0) | (e.sealed > 0 ? F_SEAL : 0) | (e.cloak ? F_CLOAK : 0) | (e.owner ? F_MINI : 0) | (e.poi > 0 || e.dotT > 0 ? F_POISON : 0) | (w.zero && w.team(e) === w.zero.pid && e.pid < 0 ? F_PUPPET : 0) | (e.reveal > 0 ? F_REVEAL : 0) | (e.nap ? F_NAP : 0) | (e.grit > .25 ? F_GRIT : 0));
     o.u8(w.team(e) + 1); o.u8(e.kind === K.envy ? (e.act === 3 ? e.stB : e.stA) : e.kind === K.sloth ? slothPower(e.idle) : Math.min(255, e.nut / 4));
   }
-  const items = [...w.items.values()].filter(i => dist(i, { x: cx, y: cy }) < 46 && !(i.t === I_FRUIT && false) && (i.t === I_SNARE ? i.pid === team || dist(i, { x: cx, y: cy }) < 3.2 : w.sees(p, i.x, i.y, eyes) || i.id === c?.carry || (i.t !== I_CORPSE && i.t !== I_FRUIT && i.pid === team))).slice(0, 60);
+  const items = [...w.items.values()].filter(i => dist(i, { x: cx, y: cy }) < 46 && !(i.t === I_FRUIT && i.n < 1) && (i.t === I_SNARE ? i.pid === team || dist(i, { x: cx, y: cy }) < 3.2 : w.sees(p, i.x, i.y, eyes) || i.id === c?.carry || (i.t !== I_CORPSE && i.t !== I_FRUIT && i.pid === team)));
+  if (items.length > 90) { items.sort((a, b) => dist(a, { x: cx, y: cy }) - dist(b, { x: cx, y: cy })); items.length = 90; }
   o.u8(items.length); for (const i of items) { o.u16(i.id); o.u8(i.t | (i.pid === team ? 128 : 0)); o.u8(i.kind); o.p(i.x); o.p(i.y); o.u8(i.n); o.u8((w.tick - i.born) / 30 * 3); }
   return o.b.slice(0, o.o);
 }

@@ -2,6 +2,7 @@ import type { Player, World } from '../sim/world';
 import { Ent, cdOf, ready } from '../sim/actor';
 import { ABIL, ATK, EAT, I_CORPSE, I_FRUIT, I_MUTAGEN, Input, SPC, TPS, dist, idle } from '../sim/core';
 import { DEFS, K } from '../sim/defs';
+import { FOODS, PLANT_TIER, dietMul, gameOf } from '../sim/food';
 import { los } from '../sim/map';
 import { slothPower } from '../sim/creatures/tier3';
 import { steer } from './steer';
@@ -11,7 +12,9 @@ const SKILL = [{ react: 14, err: 1, dodge: .1, greed: 1 }, { react: 14, err: 1.1
 const DPS = [3, 22, 36, 46, 85];
 const power = (e: Ent) => Math.pow(Math.max(1, e.hp), .9) * DPS[DEFS[e.kind].tier] * (e.boost ? 2 : 1) * (DEFS[e.kind].neutral ? .62 : 1);
 
-export function botThink(w: World, p: Player): Input {
+/** Decides like a player, with auto-eat on. */
+export function botThink(w: World, p: Player): Input { const o = decide(w, p), me = p.ent; if (!(o.b & ATK) && p.ctrl === me.id && (p.brain.mode !== 'flee' || DEFS[me.kind].temper === 'avoid') && !(me.kind === K.collector && p.brain.scalp)) o.b |= EAT; return o; }
+function decide(w: World, p: Player): Input {
   const o = idle(), me = p.ent, sk = SKILL[p.bot || 2], tick = w.tick, d = DEFS[me.kind], b = p.brain ?? (p.brain = { ox: 0, oy: 0, eff: 0 });
   const e = w.ents.get(p.ctrl) ?? me; if (e !== me) { return puppetPlay(w, e); }
   if (!(b.next > tick)) { b.next = tick + sk.react; think(w, p, b, sk); b.ox = w.rng.range(-1, 1) * sk.err; b.oy = w.rng.range(-1, 1) * sk.err; }
@@ -20,32 +23,34 @@ export function botThink(w: World, p: Player): Input {
   const t: Ent | undefined = b.tgt ? w.ents.get(b.tgt) : undefined;
   if (me.act === 5) return o;
   if (b.mode === 'flee' && b.threat) { const q = w.ents.get(b.threat); if (q) { go(q.x, q.y, true); escape(w, me, q, o, tick); return o; } }
-  if (b.mode === 'item') { const it = w.items.get(b.item); if (it && (it.n >= 1 || it.t === I_CORPSE)) { if (dist(it, me) > d.r + 1.1) go(it.x, it.y); else o.b = EAT; if (me.kind === K.collector && it.t === I_CORPSE && p.scalps.reduce((a, c) => a + c, 0) < 3 && dist(it, me) < 2.4 && me.hp > me.maxHp * .5) { o.b = ABIL; } if (dist(it, me) > 14) travel(w, me, it, o); return o; } }
+  if (b.mode === 'item') { const it = w.items.get(b.item); if (it && w.edible(me, it)) { if (dist(it, me) > d.r + .8) go(it.x, it.y); else o.b = EAT; b.scalp = me.kind === K.collector && it.t === I_CORPSE && p.scalps.reduce((a, c) => a + c, 0) < 3 && me.hp > me.maxHp * .5; if (b.scalp && dist(it, me) < 2.4) o.b = ABIL; if (dist(it, me) > 14) travel(w, me, it, o); return o; } }
   if (b.mode === 'heal') { if (Math.hypot(b.hx - me.x, b.hy - me.y) > 1) go(b.hx, b.hy); return o; }
   if (b.mode === 'hunt' && t && !t.dead) { fight(w, p, me, t, o, b, sk, go); return o; }
-  if (b.gx === undefined || Math.hypot(b.gx - me.x, b.gy - me.y) < 3 || tick > b.gt) { const s = w.freeSpot(me.x * .4, me.y * .4, 10, 50, 1); b.gx = s.x; b.gy = s.y; b.gt = tick + 14 * TPS; }
+  if (b.gx === undefined || Math.hypot(b.gx - me.x, b.gy - me.y) < 3 || tick > b.gt) { const s = pasture(w, me) ?? w.freeSpot(me.x * .4, me.y * .4, 10, 50, 1); b.gx = s.x; b.gy = s.y; b.gt = tick + 14 * TPS; }
   go(b.gx, b.gy); idlePlay(w, p, me, o, b); return o;
 }
 
+/** Somewhere a favourite plant is known to grow, not too far off. */
+function pasture(w: World, me: Ent) { const l = w.map.plants.filter(q => { const s = dist(q, me); return s > 9 && s < 55 && Math.hypot(q.x, q.y) < w.maw - 5 && dietMul(me, q.f) > 1; }); if (!l.length || w.rng.next() < .3) return null; let b = l[0], bs = 0; for (let k = 0; k < 5; k++) { const q = w.rng.pick(l), s = dietMul(me, q.f) / (18 + dist(q, me)); if (s > bs) { bs = s; b = q; } } return b; }
 function think(w: World, p: Player, b: any, sk: typeof SKILL[0]) {
-  const me = p.ent, eyes = w.eyes(p.pid), my = power(me) * sk.greed, tier = DEFS[me.kind].tier; b.mode = 'roam'; b.threat = 0;
+  const me = p.ent, eyes = w.eyes(p.pid), my = power(me) * sk.greed, tier = DEFS[me.kind].tier, tm = DEFS[me.kind].temper, shy = tm === 'avoid' && !w.finale; b.mode = 'roam'; b.scalp = false; b.threat = 0;
   let threat = 0, td = 1e9, best = 0, bs = 0; const old = b.tgt;
   for (const t of w.ents.values()) {
     if (!w.foe(me, t) || t.kind === K.eye || t.kind === K.dummy) continue; const q = dist(me, t); if (q > 32 || !w.visible(p, t, eyes)) continue;
     const dt = DEFS[t.kind], pw = power(t), hostile = !dt.neutral || (dt.tier > 0 && (t.ai?.hit === me.id || ['hunt', 'lurk', 'fixate', 'reclaim'].includes(dt.ai!.style) || w.zero !== null));
-    if (hostile && pw > my * 1.35 && q < (dt.neutral ? 11 : 17) && q < td) { td = q; threat = t.id; }
+    if (hostile && pw > my * (shy ? 1.05 : tm === 'brawl' ? 1.5 : 1.35) && q < (dt.neutral ? 11 : 17) && q < td) { td = q; threat = t.id; }
     if (dt.still && t.kind !== K.tentacle) continue;
     if (pw < my * 1.15 || (w.finale && !dt.neutral && dt.tier === 4 && alliesNear(w, p, t) > 0)) {
       if (t.sealed > 0) continue; const chase = Math.max(0, dt.speed - DEFS[me.kind].speed + .3);
-      let s = (dt.nut + (dt.neutral ? 0 : tier === 4 ? 200 : 26) + (t.hp < t.maxHp * .5 ? 12 : 0)) / (5 + q + chase * 13 + t.hp / DPS[tier]); if (t.id === old) s *= 1.35; if (s > bs) { bs = s; best = t.id; }
+      let s = (dt.nut * (.4 + .6 * dietMul(me, gameOf(t.kind))) + (dt.neutral ? 0 : tier === 4 ? 200 : shy ? 0 : 26) + (t.hp < t.maxHp * .5 ? 12 : 0)) / (5 + q + chase * 13 + t.hp / DPS[tier]); if (t.id === old) s *= 1.35; if (tm === 'opp' && w.hurting(me, t)) s *= 1.5; if (tm === 'stalk' && w.unaware(me, t)) s *= 1.4; if (s > bs) { bs = s; best = t.id; }
     }
   }
   if (threat && (td < 13 || me.hp < me.maxHp * .6)) { b.mode = 'flee'; b.threat = threat; return; }
   let item = 0, is = bs;
   for (const it of w.items.values()) {
-    if ((it.t !== I_CORPSE && it.t !== I_FRUIT && it.t !== I_MUTAGEN) || (it.t !== I_CORPSE && it.n < 1) || (it.t === I_MUTAGEN && tier === 4)) continue; const q = dist(me, it); if (q > 34 || it.id === me.carry) continue;
+    if ((it.t !== I_CORPSE && it.t !== I_FRUIT && it.t !== I_MUTAGEN) || (it.t !== I_CORPSE && it.n < 1) || (it.t === I_MUTAGEN && tier === 4)) continue; const q = dist(me, it); if (q > 34 || !w.edible(me, it)) continue;
     if (q > 22 && !w.sees(p, it.x, it.y, eyes)) continue; if (Math.hypot(it.x, it.y) > w.maw - 2) continue;
-    const s = ((it.t === I_CORPSE ? it.n * 1.5 : it.t === I_FRUIT ? 15 : 12) + (me.hp < me.maxHp * .6 ? 10 : 0)) / (4 + q); if (s > is) { is = s; item = it.id; }
+    const m = w.worth(me, it), s = ((it.t === I_CORPSE ? it.n * 1.5 * (.4 + .6 * m) : it.t === I_FRUIT ? FOODS[it.kind].v * PLANT_TIER[tier] * Math.min(it.n, 3) * m * .75 : 12) + (me.hp < me.maxHp * .6 ? 10 : 0)) / (4 + q); if (s > is) { is = s; item = it.id; }
   }
   const danger = !!w.ents.get(threat) && td < 16;
   if (me.hp < me.maxHp * (tier === 4 ? .3 : .42) && !danger && !(best && (w.ents.get(best)?.hp ?? 99) < 20)) { let bd = 45; for (const q of w.map.pools) { const s = dist(me, q); if (s < bd && Math.hypot(q.x, q.y) < w.maw - 4) { bd = s; b.mode = 'heal'; b.hx = q.x; b.hy = q.y; } } if (b.mode === 'heal') { if (item && is > .9) { b.mode = 'item'; b.item = item; } return; } }

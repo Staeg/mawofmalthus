@@ -1,6 +1,6 @@
 import type { Game } from '../main';
 import type { Ev } from '../sim/core';
-import { I_CORPSE, I_FRUIT } from '../sim/core';
+import { FRUIT, I_CORPSE, I_FRUIT, LICHEN } from '../sim/core';
 import { getAct } from '../sim/actor';
 import { K, DEFS } from '../sim/defs';
 import { KEYS } from './keys';
@@ -16,13 +16,13 @@ export class Tutorial {
       { t: `Hit the dummy with ${k(t ? 'the big button' : KEYS[1])}`, s: (t ? 'Tap to aim automatically. Drag from the button to aim yourself.' : 'You always face your cursor.') + ' The gold marker shows where it is, here and on the map.', hl: ['attack', 'map'] },
       { t: `Blink with ${k(t ? 'the lower small button' : KEYS[2])}`, s: 'Every creature has its own ability here. The dial on the button shows when it is ready again.', hl: ['ability'] },
       { t: 'Kill the Mite', s: 'It is marked in gold. It bites back, but not hard. Killing leaves a corpse to eat.', hl: ['attack', 'map'] },
-      { t: `Hold ${k(t ? 'Eat' : 'E')} beside a corpse or glowing fruit`, s: 'Food fills the bar under your health. It also heals you.', hl: ['eat', 'food', 'health'] },
-      { t: 'Keep eating until you evolve', s: 'The coloured ring shows your diet. It decides what you are most likely to become.', hl: ['eat', 'food', 'diet'] },
+      { t: `Stand over a corpse or glowing fruit to ${k('eat')}`, s: `It happens by itself, fills the bar under your health, and heals you. ${t ? 'The Eat button' : 'E'} turns it off and on.`, hl: ['eat', 'food', 'health'] },
+      { t: 'Keep eating until you evolve', s: 'Food with gold pips suits you: two pips feed you double, three triple. The coloured ring shows what you are likely to become.', hl: ['likes', 'food', 'diet'] },
       { t: 'You evolved. Try each new button once', s: t ? '' : 'Tab shows what they do, along with the map.' }];
   }
   private next() {
     this.i++; this.n = 0; this.hold = 0; const c = this.g.client!, cmd = c.link.cmd!; if (!this.steps[this.i]) { this.finish(); return; } this.show(this.steps[this.i].hl ?? []);
-    if (this.i === 0) cmd('need', .35); if (this.i === 1) cmd('spawn', K.dummy); if (this.i === 3) this.hold = 2.6; /* the Mite comes a moment later, near where the Blink ended */ if (this.i === 4) cmd('corpse', K.watcher); if (this.i === 5) { cmd('corpse', K.watcher); cmd('corpse', K.lurker); cmd('corpse', K.coil); }
+    if (this.i === 0) cmd('need', .35); if (this.i === 1) cmd('spawn', K.dummy); if (this.i === 3) this.hold = 2.6; /* the Mite comes a moment later, near where the Blink ended */ if (this.i === 4) { cmd('corpse', K.hind); cmd('plant', FRUIT); } if (this.i === 5) { cmd('plant', FRUIT); cmd('plant', LICHEN); cmd('corpse', K.hind); cmd('corpse', K.coil); }
     if (this.i === LAST) { cmd('feed', 40); if (!this.near(K.dummy)) cmd('spawn', K.dummy); this.checklist(); }
   }
   private show(hl: Part[], more = '') { const s = this.steps[this.i], h = this.g.hud; for (const p of this.lit) h.highlight(p, 0); this.lit = hl; for (const p of hl) h.highlight(p, Infinity); h.tip(`${s.t}${more}${s.s ? `<small>${s.s}</small>` : ''}<small>${this.i + 1} of ${this.steps.length}</small>`); }
@@ -38,7 +38,7 @@ export class Tutorial {
     if (this.i === 1 && e.k === 'hit' && mine && e.to !== -1 && ++this.n >= 3) this.next();
     else if (this.i === 2 && e.k === 'blink2' && mine) this.next();
     else if (this.i === 3 && e.k === 'die' && e.n === K.mite) this.next();
-    else if (this.i === 4 && e.k === 'food') this.next();
+    else if (this.i === 4 && e.k === 'food' && ++this.n >= 3) this.next();
     else if (this.i === LAST && e.k === 'start' && mine && e.n! <= 3 && !this.tried.has(e.n!)) { this.tried.add(e.n!); this.checklist(); }
     else if (this.i < LAST && e.k === 'evolve' && e.t === this.g.client?.pid && DEFS[e.n!].tier === 2) { this.i = LAST - 1; this.next(); }
   }
