@@ -27,5 +27,5 @@ export const NEUTRALS: Def[] = [
   n({ key: 'glimmer', name: 'Glimmer', tier: 0, hp: 40, speed: 8.4, nut: 110, ess: SPARK, r: .45, mass: .4, acc: 20, turn: 20, fly: true, color: 0x6a5a20, glow: 0xffe98a, ai: { notice: 13, style: 'flee', count: 0 }, steal: 'traveler' }),
   n({ key: 'eye', name: 'Planted eye', tier: 0, hp: 18, speed: 0, nut: 0, ess: 0, r: 0, mass: 99, still: true, sight: 17, color: 0x8a6420, glow: 0xffc845, ai: { notice: 0, style: 'still', count: 0 } }),
   n({ key: 'tentacle', name: 'Tentacle', tier: 3, hp: 90, speed: 0, nut: 0, ess: 0, r: .6, mass: 99, still: true, sight: 9, color: 0x1b2f2a, glow: 0xff5fd0, turn: 6, ai: { notice: 6, style: 'still', count: 0 }, acts: [hit('Lash', .35, .5, 26, 5, { arc: 1.1, kb: 5 })] }),
-  n({ key: 'dummy', name: 'Dummy', tier: 1, hp: 400, speed: 0, nut: 0, ess: 0, r: .7, mass: 99, color: 0x444a55, glow: 0x8899aa, ai: { notice: 0, style: 'still', count: 0 } }),
+  n({ key: 'dummy', name: 'Dummy', tier: 1, hp: 400, speed: 0, nut: 0, ess: 0, r: .7, mass: 99, color: 0xa07c50, glow: 0xffc861, ai: { notice: 0, style: 'still', count: 0 } }),
 ];

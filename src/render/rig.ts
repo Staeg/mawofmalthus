@@ -34,7 +34,7 @@ export interface St { v: View; dt: number; t: number; sp: number; run: number; p
 
 export class Rig {
   obj = new T.Group(); body = new T.Group(); mat: T.ShaderMaterial; legs: Leg[] = []; chains: Chain[] = []; private bones: T.InstancedMesh | null = null; private be!: Float32Array; private nb = 0; maxB = 0;
-  x = 0; y = 0; h = 0; face = 0; ph = 0; flash = 0; squash = 0; sqV = 0; kx = 0; ky = 0; kick = 0; lean = 0; roll = 0; pvx = 0; pvy = 0; fresh = true; size = 1; pose: (s: St) => void = () => { }; scaleBy = 1; private meshes: T.Mesh[] = []; hover = 0; freeze = 0; private fz: View | null = null; private seed = Math.random() * 9; born = 0; bodyY = 0;
+  x = 0; y = 0; h = 0; face = 0; ph = 0; flash = 0; squash = 0; sqV = 0; kx = 0; ky = 0; kick = 0; lean = 0; roll = 0; pvx = 0; pvy = 0; fresh = true; size = 1; pose: (s: St) => void = () => { }; scaleBy = 1; private meshes: T.Mesh[] = []; hover = 0; freeze = 0; private fz: View | null = null; private seed = Math.random() * 9; born = 0; bodyY = 0; private ox = 0; private oy = 0;
   constructor(public kind: number, public map: MapData) { const d = DEFS[kind]; this.mat = creatureMat(d.color, d.glow); this.obj.add(this.body); this.body.rotation.order = 'YZX'; }
   mesh(g: T.BufferGeometry[], parent: T.Object3D = this.body) { const m = new T.Mesh(merge(g), this.mat); m.frustumCulled = false; parent.add(m); this.meshes.push(m); return m; }
   node(x = 0, y = 0, z = 0, parent: T.Object3D = this.body) { const g = new T.Group(); g.position.set(x, y, z); parent.add(g); return g; }
@@ -52,13 +52,14 @@ export class Rig {
   arm(sx: number, sy: number, sz: number, hx: number, hy: number, hz: number, bx: number, by: number, bz: number, r: number, e = 0) { const a = this.L(sx, sy, sz), b = this.L(hx, hy, hz), c = new T.Vector3(bx, by, bz).applyQuaternion(this.body.quaternion).multiplyScalar(this.size); this.limb(a, b, c, r * this.size, e); return b; }
 
   update(v: View, dt: number, t: number) {
-    const d = DEFS[v.kind]; if (this.freeze > 0) { this.freeze -= dt; if (this.fz && v.me) v = { ...v, act: this.fz.act, actT: this.fz.actT }; else if (this.fz) v = { ...v, x: this.fz.x + (Math.random() - .5) * .09, y: this.fz.y + (Math.random() - .5) * .09, actT: this.fz.actT }; dt *= .12; } else this.fz = v;
+    const d = DEFS[v.kind], rx = v.x, ry = v.y; if (this.freeze > 0) { this.freeze -= dt; if (this.fz && v.me) v = { ...v, act: this.fz.act, actT: this.fz.actT }; else if (this.fz) v = { ...v, x: this.fz.x + (Math.random() - .5) * .09, y: this.fz.y + (Math.random() - .5) * .09, actT: this.fz.actT }; dt *= .12; if (this.fz && !v.me) { this.ox = this.fz.x - rx; this.oy = this.fz.y - ry; } }
+    else { const k = Math.exp(-dt * 18); this.ox *= k; this.oy *= k; if (Math.hypot(this.ox, this.oy) > 2 || this.fresh) this.ox = this.oy = 0; if (this.ox || this.oy) v = { ...v, x: rx + this.ox, y: ry + this.oy }; this.fz = v; } // glide out of hit stop instead of jumping to catch up
     const x = v.x, y = v.y; let sp = Math.hypot(v.vx, v.vy); if (this.fresh || Math.hypot(x - this.x, y - this.y) > 4) { this.x = x; this.y = y; this.face = v.face; this.h = heightAt(this.map, x, y); this.resetLimbs = true; }
     const turn = wrap(v.face - this.face); this.face += turn * (1 - Math.exp(-dt * 26)); this.x = x; this.y = y; const gh = heightAt(this.map, x, y); this.h += (gh - this.h) * (1 - Math.exp(-dt * 22));
     const run = clamp(sp / Math.max(.5, d.speed), 0, 1.6); this.ph += dt * (2 + sp * 1.55); const s = this.anim(v, dt, t, sp, run, turn);
     // Springs for squash, recoil and lean
     this.sqV += (-this.squash * 210 - this.sqV * 15) * dt; this.squash = clamp(this.squash + this.sqV * dt, -.4, .5); this.kick *= Math.exp(-dt * 11);
-    const c = Math.cos(this.face), q = Math.sin(this.face), ax = (v.vx - this.pvx), ay = (v.vy - this.pvy); this.pvx = v.vx; this.pvy = v.vy; const fwd = (v.vx * c + v.vy * q) / d.speed, side = (-v.vx * q + v.vy * c) / d.speed;
+    const c = Math.cos(this.face), q = Math.sin(this.face), ax = (v.vx - this.pvx), ay = (v.vy - this.pvy); this.pvx = v.vx; this.pvy = v.vy; const top = Math.max(.5, d.speed), fwd = (v.vx * c + v.vy * q) / top, side = (-v.vx * q + v.vy * c) / top; // rooted things have no speed, and 0/0 would make them vanish
     this.lean += (clamp(-fwd * .16 - (ax * c + ay * q) * .02, -.4, .4) - this.lean) * (1 - Math.exp(-dt * 11)); this.roll += (clamp(side * .16 + turn * .8, -.45, .45) - this.roll) * (1 - Math.exp(-dt * 10));
     const mini = v.fl & F_MINI ? .58 : 1, brace = v.fl & F_BRACE && v.kind !== 14 ? 1 : 0; this.size = this.scaleBy * mini * (v.act === 5 ? 1 + Math.sin(t * 30) * .05 + v.actT * .1 : 1) * Math.min(1, .4 + this.born * 3); this.born += dt;
     const b = this.body, sq = this.squash; b.position.set(x + Math.cos(this.kx) * this.kick, this.h + (this.hover ? this.hover + Math.sin(t * 2.1 + this.seed) * .14 : 0) * this.size, y + Math.sin(this.kx) * this.kick); b.rotation.set(this.roll, -this.face, this.lean); b.scale.set(this.size * (1 - sq * .45), this.size * (1 + sq), this.size * (1 - sq * .45)); void brace;

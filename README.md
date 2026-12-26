@@ -15,8 +15,8 @@ Eat, evolve and outlast. A bioluminescent battle of strange creatures for one to
 | Ability | Right click | Small button |
 | Second ability | Space | Small button |
 | Eat | Hold E | Hold Eat |
-| Map | M or Tab | Tap the round map |
-| What your creature does | C | |
+| Map, and what your creature does | Tab or M | Tap the round map |
+| What your creature does, without the map | C | |
 
 ## Playing with friends
 

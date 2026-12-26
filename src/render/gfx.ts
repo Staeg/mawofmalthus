@@ -90,6 +90,7 @@ export class Gfx {
     this.rt.scissorTest = true; this.rt.scissor.set(0, 0, 1, 1); this.r.setRenderTarget(this.rt); this.r.render(this.scene, this.cam); this.rt.scissorTest = false; for (const o of hid) o.visible = false; for (const [m, n] of cnt) m.count = n;
   }
   render(dt: number) {
+    const L = U.uLR.value, me = U.uMe.value, tx = L.z / this.lrt.width; L.x = Math.round(me.x / tx) * tx; L.y = Math.round(me.z / tx) * tx; // the light map travels with you, in whole texels so it never shimmers
     const r = this.r; r.info.reset(); const g = this.lgeo; g.instanceCount = this.ln; (g.attributes.aP as T.BufferAttribute).needsUpdate = true; (g.attributes.aC as T.BufferAttribute).needsUpdate = true; this.ln = 0;
     r.setClearColor(0, 0); r.setRenderTarget(this.lrt); r.clear(); r.render(this.lscene, this.lcam);
     r.setClearColor(0x000103, 1); r.setRenderTarget(this.rt); r.clear(); r.render(this.scene, this.cam);

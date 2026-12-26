@@ -16,6 +16,10 @@ const LOCAL = new Set(['start', 'fire', 'blink', 'blink2', 'ring', 'deny', 'tele
 export class Client {
   w: World; me: Ent | null = null; snap: Snap | null = null; meta: Meta | null = null; snaps: Snap[] = [];
   seq = 0; pending: Input[] = []; ex = 0; ey = 0; off = Infinity; acc = 0; events: Ev[] = []; views = new Map<number, View>(); items: NetItem[] = []; corrections = 0; lastSnapAt = 0;
+  /** An even clock and an even offset: raw timer readings wobble by a few milliseconds, which shows as shaking on anything that moves. */
+  private clk = 0; private offS = Infinity;
+  /** Metres per second actually covered last tick (a wall or a neighbour can make that less than `vx`), and the facing one tick ago with its own fading remainder. */
+  private lvx = 0; private lvy = 0; private pf = 0; private ef = 0;
   constructor(public link: Link, public pid: number, public map: MapData, public seed: number, mode: 'match' | 'practice' | 'tutorial') {
     this.w = new World(seed, false, mode, map);
     link.onSnap = b => this.onSnap(decode(b)); link.onMeta = m => this.onMeta(m);
@@ -36,26 +40,34 @@ export class Client {
     this.pending = this.pending.filter(i => i.seq > s.ack);
     this.w.replay = true; for (const i of this.pending) stepActor(this.w, e, i); this.w.replay = false;
     const dx = px - e.x, dy = py - e.y, d = Math.hypot(dx, dy);
-    if (!fresh && d > .02) { this.corrections += d; if (d < 4) { this.ex += dx; this.ey += dy; } }
-    if (fresh) { this.ex = this.ey = 0; this.acc = 0; }
+    if (!fresh && d < 4) { if (d > .02) this.corrections += d; this.ex += dx; this.ey += dy; }
+    if (fresh) { this.ex = this.ey = this.lvx = this.lvy = 0; this.acc = this.ef = 0; this.pf = e.face; }
   }
   get delay() { return this.link.remote ? 3.6 : 1.7; }
-  renderTick() { return performance.now() * TPS / 1000 - this.off - this.delay; }
+  renderTick() { return this.clk * TPS / 1000 - this.offS - this.delay; }
 
   /** `edge` is true on the frame a button changes: the tick runs now instead of waiting its turn. */
   update(dt: number, input: () => Input, edge: boolean) {
+    this.clk += dt * 1000; const late = performance.now() - this.clk; this.clk += Math.abs(late) > 50 ? late : late * Math.min(1, dt * 3);
+    this.offS = Math.abs(this.off - this.offS) < 3 ? this.offS + (this.off - this.offS) * Math.min(1, dt * 4) : this.off;
     this.interpolate(); this.acc += Math.min(dt, .2); let n = 0;
     if (edge && this.acc < DT && this.acc > -DT) { this.tick(input()); n++; }
     while (this.acc >= DT && n < 7) { this.tick(input()); n++; }
-    const k = Math.exp(-dt * 14); this.ex *= k; this.ey *= k;
+    const k = Math.exp(-dt * 14); this.ex *= k; this.ey *= k; this.ef *= Math.exp(-dt * 25);
   }
   private tick(i: Input) {
-    this.acc -= DT; i.seq = ++this.seq; i.view = this.renderTick(); quantize(i);
+    const was = this.acc, face = this.drawnFace(); this.acc -= DT; i.seq = ++this.seq; i.view = this.renderTick(); quantize(i);
     this.pending.push(i); if (this.pending.length > 40) this.pending.shift();
     this.link.send(packInputs(this.pending.slice(-(this.link.remote ? 4 : 1))));
-    if (this.me && this.snap?.alive) { this.w.ents.set(this.me.id, this.me); const a = this.me.act, t = this.me.actT; stepActor(this.w, this.me, i); if (this.me.act !== a || this.me.actT < t) this.w.clearOnce(this.me); }
+    if (this.me && this.snap?.alive) { this.w.ents.set(this.me.id, this.me); const m = this.me, a = m.act, t = m.actT, x = m.x, y = m.y, f = m.face, v0 = Math.hypot(m.vx, m.vy); stepActor(this.w, m, i); this.carry(m, x, y, was, v0); this.pf = f; this.ef = 0; this.ef = wrap(face - this.drawnFace()); if (this.me.act !== a || this.me.actT < t) this.w.clearOnce(this.me); }
     for (const e of this.w.events.splice(0)) { if (e.k === 'hit' || e.k === 'dodge') e.to = -1; this.events.push(e); }
   }
+  /** Whatever this tick did differently from what was already drawn is handed to `ex`, which fades, so the drawn position never hops. */
+  private carry(m: Ent, x: number, y: number, was: number, v0: number) {
+    const dx = m.x - x, dy = m.y - y; if (Math.hypot(dx, dy) > Math.max(v0, Math.hypot(m.vx, m.vy)) * DT + .5) { this.lvx = m.vx; this.lvy = m.vy; return; } // a blink is meant to jump
+    const nx = dx / DT, ny = dy / DT; this.ex += x + this.lvx * was - m.x - nx * this.acc; this.ey += y + this.lvy * was - m.y - ny * this.acc; this.lvx = nx; this.lvy = ny;
+  }
+  private drawnFace() { const e = this.me; return e ? this.pf + wrap(e.face - this.pf) * this.acc / DT + this.ef : 0; }
   private interpolate() {
     const T = this.renderTick(), s = this.snaps; if (!s.length) return; let b = s.length - 1; while (b > 0 && s[b - 1].tick > T) b--; const B = s[b], A = s[Math.max(0, b - 1)];
     const f = B.tick > A.tick ? Math.min(1.25, Math.max(0, (T - A.tick) / (B.tick - A.tick))) : 1, prev = new Map(A.ents.map(e => [e.id, e])); const w = this.w, dt = (B.tick - A.tick) * DT || DT;
@@ -71,7 +83,7 @@ export class Client {
   /** Your creature as drawn this frame. Extrapolated by the leftover time, so motion is smooth at any frame rate. */
   mine(): View | null {
     const e = this.me; if (!e || !this.snap?.alive) return null; const fl = (e.stun > 0 ? 1 : 0) | (e.slowT > 0 ? F_SLOW : 0) | (e.boost > 0 ? 4 : 0) | (e.brace > 0 ? F_BRACE : 0) | (e.inv > 0 ? F_INV : 0) | (e.sealed > 0 ? F_SEAL : 0) | (e.poi > 0 ? 256 : 0);
-    return { id: e.id, kind: e.kind, x: e.x + e.vx * this.acc + this.ex, y: e.y + e.vy * this.acc + this.ey, vx: e.vx, vy: e.vy, face: e.face, hp: e.hp / e.maxHp, act: e.act, actT: Math.max(0, e.actT + (e.act ? this.acc : 0)), actA: e.act >= 1 && e.act <= 3 ? e.actA : e.face, fl, team: this.pid, ex: e.kind === K.envy ? (e.act === 3 ? e.stB : e.stA) : e.kind === K.sloth ? 20 + 15 * Math.min(8, e.idle) : Math.min(255, e.nut / 4), me: true, nut: e.nut, mark: e.mark };
+    return { id: e.id, kind: e.kind, x: e.x + this.lvx * this.acc + this.ex, y: e.y + this.lvy * this.acc + this.ey, vx: e.vx, vy: e.vy, face: this.drawnFace(), hp: e.hp / e.maxHp, act: e.act, actT: Math.max(0, e.actT + (e.act ? this.acc : 0)), actA: e.act >= 1 && e.act <= 3 ? e.actA : e.face, fl, team: this.pid, ex: e.kind === K.envy ? (e.act === 3 ? e.stB : e.stA) : e.kind === K.sloth ? 20 + 15 * Math.min(8, e.idle) : Math.min(255, e.nut / 4), me: true, nut: e.nut, mark: e.mark };
   }
   get stale() { return this.lastSnapAt > 0 && performance.now() - this.lastSnapAt > 2500; }
 }

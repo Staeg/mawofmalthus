@@ -111,7 +111,7 @@ export class World {
     return this.claims !== null && this.claimPid === p.pid && this.claimed(x, y);
   }
   visible(p: Player, t: Ent, eyes = this.eyes(p.pid)) {
-    if (this.team(t) === p.pid || p.out) return true;
+    if (this.team(t) === p.pid || p.out) return true; if (this.mode === 'tutorial') return true; // lessons must never lose their target in the fog
     if (t.reveal > 0 && t.by === p.pid + 1) return true;
     const me = p.ent; if (me.mark === t.id && dist(me, t) < 40) return true;
     if (t.cloak && !eyes.some(s => Math.hypot(s.x - t.x, s.y - t.y) < 4.5)) return false;
@@ -386,7 +386,8 @@ export class World {
   command(pid: number, c: string, n: number) {
     if (this.mode === 'match') return; const p = this.players[pid]; if (!p) return;
     if (c === 'kind' && PLAYABLE.includes(n)) { this.clearSummons(p); this.zero = this.omega = null; this.claims = null; this.claimDirty++; for (const x of [...this.ents.values()]) if (x.owner) this.ents.delete(x.id); if (!p.alive) this.placePlayer(p); this.setKind(p.ent, n); p.ent.nut = Math.min(60, this.need(p.ent) - 1); this.emit({ k: 'evolve', x: p.ent.x, y: p.ent.y, s: p.ent.id, n, t: pid }); }
-    if (c === 'spawn') { const s = this.freeSpot(p.ent.x, p.ent.y, 5, 9, 1); this.spawnActor(n, s.x, s.y); }
+    if (c === 'spawn') { const m = p.ent, near = this.mode === 'tutorial'; let s = this.freeSpot(m.x, m.y, 5, 9, 1); for (let k = 0; near && k < 40; k++) { s = this.freeSpot(m.x, m.y, 4, 6, 1); if (Math.abs(s.y - m.y) < 3 && los(this.map, m.x, m.y, s.x, s.y)) break; } this.spawnActor(n, s.x, s.y).face = Math.atan2(m.y - s.y, m.x - s.x); }
+    if (c === 'feed') p.ent.nut = Math.max(p.ent.nut, Math.min(n, this.need(p.ent) - 1));
     if (c === 'corpse') { const s = this.freeSpot(p.ent.x, p.ent.y, 2, 4, 1); this.corpse(n, s.x, s.y, 40); }
     if (c === 'clear') for (const x of [...this.ents.values()]) if (x.pid < 0) this.ents.delete(x.id);
     if (c === 'need') this.needMul = n;
