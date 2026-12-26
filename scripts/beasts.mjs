@@ -1,0 +1,8 @@
+// Dev helper: photographs all 16 creatures up close in the practice arena. node scripts/beasts.mjs <outdir> [idle|attack]
+import { chromium } from '@playwright/test';
+const [dir, pose = 'idle'] = process.argv.slice(2); const b = await chromium.launch({ args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+const err = new Set();
+await Promise.all([0, 1].map(async half => { const p = await b.newPage({ viewport: { width: 900, height: 700 } }); p.on('console', m => { if (m.type() === 'error') err.add(m.text().slice(0, 300)); }); p.on('pageerror', e => err.add(e.stack.slice(0, 300)));
+  await p.goto('http://localhost:4173/?lab&seed=3'); await p.waitForTimeout(1500); await p.addStyleTag({ content: '.card,.lab,.pr,.ann,.bot{visibility:hidden!important}' }); await p.mouse.move(520, 300);
+  for (let k = half * 8; k < half * 8 + 8; k++) { await p.evaluate(k => { window.game.client.link.cmd('kind', k); }, k); await p.waitForTimeout(1300); if (pose === 'attack') { await p.mouse.down(); await p.waitForTimeout(170); } await p.screenshot({ path: `${dir}/b${k}.png`, clip: { x: 250, y: 150, width: 400, height: 400 } }); if (pose === 'attack') await p.mouse.up(); } }));
+const s = await b.newPage({ viewport: { width: 1600, height: 1600 } }); const fs = await import('node:fs'); await s.setContent('<body style="margin:0;display:grid;grid-template-columns:repeat(4,400px)">' + Array.from({ length: 16 }, (_, i) => `<img width=400 src="data:image/png;base64,${fs.readFileSync(`${dir}/b${i}.png`).toString('base64')}">`).join('')); await s.screenshot({ path: `${dir}/sheet-${pose}.png` }); console.log('errors', [...err]); await b.close();
